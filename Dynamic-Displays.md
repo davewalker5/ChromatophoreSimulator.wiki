@@ -19,6 +19,12 @@ Hold is a stop-and-hold action rather than a resumable pause. Selecting a displa
 
 ## Travelling wave
 
+<a href="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/movies/travelling-wave.mp4">
+  <img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/travelling-wave.png"
+       alt="Travelling Wave"
+       width="600">
+</a>
+
 A single band moves from left to right. Cells at its centre are asked to expand fully, while cells towards either edge receive progressively smaller targets. Cells outside the band are asked to contract.
 
 The band begins outside the left edge and finishes outside the right edge before repeating. Its soft edges make cells grow and shrink gradually as it passes. At 1× speed, one crossing takes 16 seconds.
