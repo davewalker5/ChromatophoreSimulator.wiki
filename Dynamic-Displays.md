@@ -27,6 +27,8 @@ The band begins outside the left edge and finishes outside the right edge before
 
 ## Radial pulse
 
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/gif/radial-pulse.gif" alt="Radial Pulse" width="600">
+
 An expanding ring travels outwards from the geometric centre. Cells on the ring receive the strongest targets; those inside or outside it receive smaller targets according to their distance from the ring.
 
 As the ring moves on, cells behind it contract. This produces an outward pulse rather than a permanently expanding filled circle. It repeats every 16 seconds at 1× speed, with an interval after the ring has left the field.
@@ -39,11 +41,15 @@ Those instructions switch immediately, but the cells still obey their movement r
 
 ## Moving bands
 
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/gif/moving-bands.gif" alt="Moving Bands" width="600">
+
 Two repeating bands span the field, with a smooth change between strong and weak expansion. The whole arrangement moves to the right.
 
 After moving half the field width, each band occupies the previous band's position and the pattern repeats. This takes 16 seconds at 1× speed. Unlike Travelling Wave, the display has repeating bands rather than one isolated band crossing the field.
 
 ## Local excitation
+
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/gif/local-excitation.gif" alt="Local Excitation" width="600">
 
 The signal begins at one central cell, then passes to its immediate neighbours above, below, left and right. Those neighbours pass it onwards in the same way.
 
@@ -54,6 +60,8 @@ The simulator calculates the earliest arrival at every cell when the display is 
 A new sequence begins two seconds after the final cell's expansion instruction ends. Actual contraction may take longer if response rates are slow. On even-sized fields, the starting cell is the lower/right member of the central group.
 
 ## Changing mottle
+
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/gif/changing-mottle.gif" alt="Changing Mottle" width="600">
 
 A new Random Mottle target is selected every six seconds at 1× speed. Each target consists of broad random patches formed by blending nearby random samples, just like the [static Random Mottle](Patterns) pattern.
 
