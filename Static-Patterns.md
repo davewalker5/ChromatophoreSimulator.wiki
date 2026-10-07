@@ -26,11 +26,15 @@ Use **E** or **C** for fully expanded or fully contracted uniform fields instead
 
 ## Checkerboard
 
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/chromatophore/checkerboard.png" alt="Checkerboard Pattern" width="600">
+
 The field is divided into blocks six cells wide and six cells high. One block is fully expanded, its neighbours are contracted, and this alternation continues in both directions.
 
 Changing to the next block in either direction reverses the requested state, forming a checkerboard. The upper-left block is expanded. Blocks at the field's edges may be incomplete where the dimensions are not multiples of six.
 
 ## Horizontal bands
+
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/horizontal-bands.png" alt="Horizontal Bands" width="600">
 
 Rows are grouped into bands six cells high. The first band expands, the next contracts, and the sequence repeats down the field.
 
@@ -38,17 +42,23 @@ Every cell along a row receives the same target, so the bands run horizontally a
 
 ## Vertical bands
 
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/vertical-bands.png" alt="Vertical Bands" width="600">
+
 Columns are grouped into bands six cells wide. The first band expands, the next contracts, and the sequence repeats across the field.
 
 Every cell down a column receives the same target. This gives the same alternating arrangement as Horizontal Bands, turned through a right angle.
 
 ## Spots
 
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/chromatophore/spots.png" alt="Vertical Bands" width="600">
+
 Regularly spaced circles of expansion appear against a contracted background. Each circle has a radius of 3.5 cell spacings, with centres 12 cell spacings apart horizontally and vertically.
 
 For each cell, the simulator checks whether its position lies inside one of these circles. Inside cells receive full expansion; outside cells receive full contraction. The rounded shapes emerge from many cells rather than being drawn as separate spot images.
 
 ## Random mottle
+
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/random-mottle.png" alt="Random Mottled Pattern" width="600">
 
 The simulator first chooses random expansion levels at widely spaced sample positions, six cell spacings apart. It then fills the gaps by gradually blending between nearby samples.
 
@@ -57,6 +67,8 @@ Cells close together share those surrounding samples, so their targets tend to b
 This differs from **Randomise [R]**, which chooses a separate random target for every cell without relating it to neighbouring targets. For an automatically changing sequence of mottles, use **Changing mottle [T]** under [Dynamic Displays](Dynamic-Displays).
 
 ## Radial gradient
+
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/radia-gradient.png" alt="Random Mottled Pattern" width="600">
 
 Cells nearest the geometric centre receive the strongest expansion targets. Targets decrease steadily with distance from that centre, reaching zero at the corners.
 
