@@ -19,11 +19,9 @@ Hold is a stop-and-hold action rather than a resumable pause. Selecting a displa
 
 ## Travelling wave
 
-<a href="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/movies/travelling-wave.mp4">
-  <img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/travelling-wave.png"
-       alt="Travelling Wave"
-       width="600">
-</a>
+<video width="600" controls>
+  <source src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/movies/travelling-wave.mp4" type="video/mp4">
+</video>
 
 A single band moves from left to right. Cells at its centre are asked to expand fully, while cells towards either edge receive progressively smaller targets. Cells outside the band are asked to contract.
 
