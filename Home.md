@@ -50,8 +50,8 @@ Selecting a static pattern or using E, C or R stops any running dynamic display.
 The application requires Python 3.14 or later and a graphical desktop. From the project folder on macOS or Linux:
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv venv
+source venv/bin/activate
 python -m pip install -e .
 chromatophore-simulator
 ```
