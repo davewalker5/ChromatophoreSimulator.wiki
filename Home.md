@@ -1,3 +1,5 @@
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/gif/changing-mottle.gif" alt="Changing Mottle" width="600">
+
 Chromatophore Simulator explores how thousands of small, individually controlled pigment organs can produce a changing skin surface. It is inspired by the colour changes seen in cephalopods such as octopuses and cuttlefish.
 
 The simulator is an experimental visual model rather than a detailed recreation of animal physiology. Its central idea is simple: each pigment organ can expand or contract, and their combined appearance creates a larger pattern.
