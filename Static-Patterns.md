@@ -68,7 +68,7 @@ This differs from **Randomise [R]**, which chooses a separate random target for 
 
 ## Radial gradient
 
-<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/radia-gradient.png" alt="Random Mottled Pattern" width="600">
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/skin/radial-gradient.png" alt="Radial Gradient" width="600">
 
 Cells nearest the geometric centre receive the strongest expansion targets. Targets decrease steadily with distance from that centre, reaching zero at the corners.
 
