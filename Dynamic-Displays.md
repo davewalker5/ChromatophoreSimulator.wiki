@@ -37,7 +37,7 @@ As the ring moves on, cells behind it contract. This produces an outward pulse r
 
 All cells are asked to expand for two seconds and contract for two seconds, repeating every four seconds at 1× speed.
 
-Those instructions switch immediately, but the cells still obey their movement rates. With the default 0.25/s rate, a contracted cell can only reach roughly half expansion during a two-second expanding phase. Increasing both response rates to 2/s produces a sharper, more complete flash.
+Those instructions change immediately, but the organs still need time to respond. At the current default Natural timing and 4/s base rates, a typical organ gets very close to its new target well within each two-second phase. Reduce the response rates or increase the delay to see how a flash can become less complete or lag behind the signal.
 
 ## Moving bands
 
