@@ -2,17 +2,13 @@ The simulator treats a chromatophore as a small pigment organ with a fixed posit
 
 ## The field and its cells
 
-The default field has 50 rows and 50 columns. Each of its 2,500 cells has an independent current size and target size. Giving several cells the same instruction does not merge them into a single object: each continues to update its own state.
+The default field contains **2,500 chromatophores**, organised around a logical grid of 50 rows and 50 columns. Each cell has its own current size and target size. Giving many cells the same target does not make them behave as one object: they remain independently updated organs.
 
-Four pigment classes repeat across the field:
+The grid organises pattern instructions, but it is not a perfectly regular arrangement of visible discs. Each chromatophore is placed a little away from its nominal grid position and has its own maximum size. The layout is chosen reproducibly when the field is created and is constrained so fully expanded organs stay within the patch and do not overlap.
 
-```text
-Yellow  Red    Yellow  Red    ...
-Brown   Black  Brown   Black  ...
-Yellow  Red    Yellow  Red    ...
-```
+Yellow, red, brown and black pigment identities are mixed across this layout, with **625 organs of each type** in the default field. Neither the positions nor the pigments change when you select another pattern, alter pigment levels, run a display or switch views. What changes is the area each organ exposes.
 
-There are 625 cells of each class in the default field. The colours occupy alternating positions rather than overlapping layers. Pigment identity stays unchanged during movement, and the palette is chosen for clarity rather than exact biological accuracy.
+This gives the patch a less mechanical appearance while retaining the simple underlying grid needed to describe patterns and spreading signals. The distribution is illustrative, not a measured map of cuttlefish chromatophores.
 
 ## Current expansion and target expansion
 
@@ -28,15 +24,15 @@ Expansion is a number between 0 and 1:
 
 The visible disc radius grows steadily with expansion. Its area does not grow at the same rate: doubling a circle's radius gives four times its area. A contracted cell retains a tiny dot in the detailed view so that its position remains visible.
 
-## Expansion and contraction rates
+## Response timing and rates
 
-Separate rates govern growth and shrinkage. Both default to **0.25 expansion units per second**.
+Chromatophores do not normally leap instantaneously to a requested size. The simulator distinguishes the **target** (where an organ is trying to get to) from its **current expansion** (where it has actually got to). Expansion and contraction can have different rates.
 
-For example, at 0.25/s, moving from 0 to 1 takes four seconds. Moving from 0.2 to 0.8 takes 2.4 seconds because the change required is only 0.6. These times exclude any response delay.
+Both applications begin with **Natural timing**. An organ moves quickly at first, then settles smoothly towards its target. At the default rates of **4/s**, a typical organ completes approximately **99% of a change in 250 milliseconds**. Small, consistent timing differences between nearby groups of the same pigment make the response less perfectly synchronised. These differences remain fixed: the organs do not acquire fresh random delays with each frame.
 
-Each update allows a small change based on the elapsed time. If that change would pass the target, the cell stops exactly at the target instead. This avoids overshoot. Changing a rate affects subsequent movement immediately.
+Switching to **Uniform timing** (key **9**) restores constant-rate movement without those local differences. At 4/s, an organ moving from fully contracted to fully expanded takes 250 milliseconds in Uniform mode; in Natural mode, 250 milliseconds is the *approximate 99% response time*, followed by a small final settling movement. Reducing the selected rate slows either mode.
 
-The interface offers 0.25, 0.5, 1, 2 and 4 units per second, independently for expansion and contraction.
+Neither mode overshoots the target. Switching between them does not reset the organs, their targets, pending delays or a running display. The local coordination and response curves are biologically inspired choices, not measurements of individual muscles or nerve connections.
 
 ## Response delay
 
@@ -52,16 +48,22 @@ The default delay is zero. The interface offers 0, 0.25, 0.5, 1 and 2 seconds.
 
 ## Two views of the same state
 
-Chromatophore View draws the cells separately. It is useful for inspecting pigment classes, current sizes and transitions.
+**Chromatophore View** shows the pigment organs as separate coloured discs. It makes it easy to see which pigment each organ contains and how its visible size changes. Small dots show where contracted organs are located.
 
-Skin View estimates how much of each cell's allotted space is covered by pigment, mixes that contribution with the uncovered pale skin, and averages neighbouring groups of up to four cells. It then enlarges and blends those samples to show a continuous surface.
+**Skin View** uses those same organs and their actual sizes to estimate a continuous-looking surface. Beneath them is a pale backing, representing some of the contribution of **leucophores**, together with a reflective layer inspired by **iridophores**. The reflection is distributed across the patch rather than confined to a few isolated spots.
 
-For the default field, 25 × 25 colour samples fill the 550 × 550 pixel area occupied by the cells. The wider panel's pale side margins are unchanged. A fixed contrast boost makes pigment differences easier to see. Coverage is calculated from cell sizes directly to avoid sampling artefacts from shrinking the disc image.
+The pigment is not treated as completely opaque. Some light from the reflective layer can pass through it and return, changing colour along the way. Yellow and red pigments allow more of the warmer colours through; the darker pigments suppress more of the reflection. As the organs expand, they cover more of the backing, so the skin's appearance changes through both coverage and filtering.
 
-Switching views does not change cell state, response settings or pending movement. The skin rendering is an approximation of combined appearance, not a biological model of light passing through skin.
+The viewer combines contributions from neighbouring organs, allowing for differences in their positions and sizes, then smooths the result to make the wider pattern visible. This is a rendering technique, not a claim that the skin itself is blurred.
+
+The direction of the **camera** and the **light** also affects the reflective layer. Some regions become more prominent than others, and the reflected blue-green hue can move towards blue or violet. These angles affect the appearance of the reflection only: they do not rotate the patch, illuminate the pale backing differently or alter the organs. At 0°/0°, the reflection has a restrained, broadly distributed sheen.
+
+Both views therefore represent **one simulation state**, not separate populations of chromatophores. Switching views leaves organ sizes, targets and timing unchanged. The colours, light filtering and angular effects are illustrative approximations rather than a calibrated spectral model.
 
 ## Time and limitations
 
-Movement uses simulation time. The application limits how much time a single frame can advance, so returning after a long interruption produces a small step rather than skipping the whole transition.
+The organs respond in **simulation time**. To avoid jumping over a transition when the application has been interrupted, a single display frame can advance the simulation by only a limited amount.
 
-Cells currently have no fatigue, damage, muscle mechanics or individual response-rate variation. The field shares one pair of response rates, but every cell retains its own size, target and delay countdown.
+The model concentrates on changes in visible pigment area. It does not simulate the full mechanics of radial muscles, fatigue, damage, changing pigment thickness or the nervous system. Natural timing introduces small, fixed differences in response between local groups but does not reconstruct anatomical motor units.
+
+Likewise, Skin View offers a plausible *illustration* of pigment filtering and structural reflection, not a physically measured model of *Sepia officinalis* skin. The patch stays flat; there is no three-dimensional surface relief, full spectrum of light, polarisation or water-column filtering. More detailed implementation choices are documented in [Architecture](Architecture).
