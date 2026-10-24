@@ -18,9 +18,9 @@ The target label identifies the selected arrangement even while the cells are st
 
 ## Uniform
 
-Every cell receives a target of 0.5. All cells eventually reach the same expansion, producing an even field of half-expanded pigment organs.
+Every cell receives a target of 0.5 before any pigment-group adjustment. With all pigment levels at 100%, the organs eventually reach the same **relative expansion**, producing a broadly even field despite their different maximum sizes.
 
-Uniform does not mean a single pigment colour: yellow, red, brown and black cells retain their identities. The regular mixture appears more continuous in Skin View.
+Uniform does not mean a single colour or identical-looking discs: each pigment keeps its identity and each organ keeps its own maximum size and slightly irregular position. Skin View blends their contributions into a more continuous surface. Pigment-group levels can also make the four groups respond differently to the same Uniform pattern.
 
 Use **E** or **C** for fully expanded or fully contracted uniform fields instead.
 
@@ -50,7 +50,7 @@ Every cell down a column receives the same target. This gives the same alternati
 
 ## Spots
 
-<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/chromatophore/spots.png" alt="Vertical Bands" width="600">
+<img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/chromatophore/spots.png" alt="Spots Pattern" width="600">
 
 Regularly spaced circles of expansion appear against a contracted background. Each circle has a radius of 3.5 cell spacings, with centres 12 cell spacings apart horizontally and vertically.
 
