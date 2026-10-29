@@ -1,270 +1,290 @@
-The program separates target generation, simulation state and rendering. Controllers specify the desired expansion of each cell. The model advances current expansion towards those targets. The view reads current state and draws it.
+# Architecture
 
-The application uses Python 3.14 or later and Pygame Community Edition (`pygame-ce`, imported as `pygame`). The model and target generators use the Python standard library and can run without opening a window.
+The Chromatophore Simulator is built around a separation between **instructions**, **physical state** and **appearance**. A pattern or dynamic controller determines how far each pigment organ *should* expand. The simulation model determines how far it *has* expanded at a particular time. Finally, a renderer interprets that state, either as individual pigment organs or as a continuous-looking skin surface.
 
-## Source layout
+This separation is fundamental to the project. It allows the same population of chromatophores to be used for different patterns, movement behaviours and optical presentations without making the drawing code responsible for the simulation itself.
 
-Paths below are relative to the project root. All application modules are in `src/chromatophore_simulator/`.
+The desktop application uses Python 3.14 or later and Pygame Community Edition (`pygame-ce`, imported as `pygame`). The model and pattern generators use the Python standard library and can be exercised without opening a graphical window. The browser explorer implements the corresponding model and optical behaviour in JavaScript.
 
-| File                        | Responsibility                                                                          |
-| --------------------------- | --------------------------------------------------------------------------------------- |
-| `__main__.py`               | Supports `python -m chromatophore_simulator`                                            |
-| `app.py`                    | Startup, event handling, command dispatch, frame loop and cleanup                       |
-| `reflection.py`             | Validated camera/light settings, angular patch lobes and colour shift                   |
-| `timing.py`                 | Seeded local response groups, variation bounds and settling constants                   |
-| `morphology.py`             | Seeded irregular centres, size bounds and balanced pigment assignment                   |
-| `coverage.py`               | Analytical circle/rectangle intersection areas                                          |
-| `model.py`                  | Pigment identity, response parameters, cells and field ownership                        |
-| `patterns.py`               | Static pattern enumeration and target generation                                        |
-| `dynamics.py`               | Dynamic display enumeration, clocks and evolving targets                                |
-| `chromatophore_renderer.py` | Diagnostic pigment discs, shared pigment palette and minimum radius                     |
-| `skin_renderer.py`          | Reflective backing, pigment filtering, coverage integration, sharpening and enlargement |
-| `view.py`                   | Layout, buttons, header icon, status and renderer coordination                          |
-| `assets/octopus.png`        | Packaged artwork used for the application and header icons                              |
+## Architectural Overview
 
-`pyproject.toml` declares dependencies, package data, development tools and the `chromatophore-simulator` entry point. That entry point calls `app.main()`.
-
-## Data flow
+The simulator follows this flow:
 
 ```mermaid
 flowchart TD
-    Input[Keyboard or mouse] --> App[app.handle_event / apply_command]
-    App --> Field[ChromatophoreField]
-    App --> Mode[FieldView mode]
-    Static[patterns.generate_targets] --> Field
-    Dynamic[DynamicController.advance] --> Field
-    Field --> Cells[Chromatophore.update]
-    Cells --> State[Current expansion and pigment]
-    State --> View[FieldView.draw]
-    Mode --> View
-    View --> Discs[draw_chromatophores]
-    View --> Skin[draw_skin]
-    Discs --> Screen[Pygame display]
-    Skin --> Screen
+    Input[User controls] --> App[Application and command handling]
+    App --> Targets[Static pattern or dynamic controller]
+    Targets --> Field[ChromatophoreField]
+    App --> Field
+    Field --> Cells[Chromatophore state and response]
+    Cells --> Snapshot[Current expansion, pigment and geometry]
+    Snapshot --> View[FieldView]
+    App --> View
+    View --> Detail[Chromatophore renderer]
+    View --> Skin[Skin renderer]
+    Skin --> Optics[Coverage and reflective backing]
+    Detail --> Display[Pygame display]
+    Optics --> Display
 ```
 
-The diagram shows runtime data flow, not Python import relationships. `ChromatophoreField` invokes the selected target generator. Rendering does not advance the simulation, issue targets or consume randomness.
+The diagram represents the movement of information during execution, not module imports. The field calls the appropriate target generator and advances the cells. `FieldView` selects a rendering approach and supplies view settings, but **rendering never issues targets, advances simulation time or consumes pattern randomness**.
 
-## Model and state ownership
+Two independent coordinate systems are worth distinguishing at the outset:
 
-`Pigment` identifies yellow, red, brown and black pigment classes. RGB values live separately in the view's `PIGMENT_COLOURS` mapping.
+- The **logical field** addresses chromatophores by row and column. The default 50 × 50 field therefore has 2,500 target slots. Pattern generation and dynamic neighbour relationships operate on these slots.
+- The **physical layout** places one organ near each slot, with a slightly offset centre, a maximum radius and a pigment assignment. It is generated once and remains fixed as patterns and views change.
 
-`ResponseParameters` is an immutable dataclass containing expansion rate, contraction rate and response delay. UI adjustments replace the parameter object. Direct model defaults remain 0.25/s and zero delay for compatibility. Both app
-entry points explicitly choose 4/s, zero delay and Natural timing on startup.
+The distinction preserves simple, reproducible pattern instructions while avoiding a perfectly regular display of equally sized pigment discs.
 
-`Chromatophore` holds `expansion`, `target_expansion`, `pigment` and a private delay countdown. `set_target()` validates a requested target and starts its delay when appropriate. `update()` consumes waiting time, applies the direction-specific rate to the remaining time, and clamps movement to the target. Pigment identity is not changed by target commands.
+## Source Organisation
 
-`ChromatophoreField` owns a tuple of cells, field dimensions, response parameters, a target description and an optional dynamic controller. A parallel immutable `response_profiles` tuple holds local timing multipliers. Cells are stored row by row; cell `(row, column)` has index `row * columns + column`. Ordering identifies logical target slots. A parallel immutable `geometry` tuple
-stores each organ's physical centre, maximum radius ratio and shuffled pigment
-index. `morphology.generate_layout()` creates this geometry once, with an isolated
-32-bit integer generator matching JavaScript. The optional `layout_seed` argument
-(default `314159`; JavaScript `layoutSeed`) selects reproducible geometry without
-consuming static or dynamic pattern randomness.
+The desktop modules are under `src/chromatophore_simulator/`. Their responsibilities fall into four groups.
 
-Important field methods include:
+| Area                | Modules                                                    | Responsibility                                                         |
+| ------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Application         | `__main__.py`, `app.py`                                    | Entry point, startup, controls, frame loop and cleanup                 |
+| Simulation          | `model.py`, `patterns.py`, `dynamics.py`, `timing.py`      | Cell state, target generation, dynamic clocks and response profiles    |
+| Geometry and optics | `morphology.py`, `coverage.py`, `reflection.py`            | Fixed organ layout, analytical covered area and directional reflection |
+| Presentation        | `view.py`, `chromatophore_renderer.py`, `skin_renderer.py` | Interface, diagnostic discs and integrated skin appearance             |
 
-- `set_targets()`: validates a full target sequence before modifying any cells and stops a running dynamic controller.
-- `apply_pattern()`: generates static targets and passes them through `set_targets()`.
-- `set_expansion()` and `randomise()`: issue global or independent random targets and stop dynamic control.
-- `start_dynamic()`: creates a controller, holds current sizes and starts the new sequence.
-- `hold()`: removes dynamic control and sets each target to its current expansion.
-- `update()`: advances static responses directly, or steps dynamic targets and cell responses together.
+`assets/octopus.png` supplies the packaged application/header artwork. `pyproject.toml` declares dependencies, package data and development tools and exposes the `chromatophore-simulator` command, which calls `app.main()`.
 
-## Static target generation
+This division is deliberate: changing how a target is generated should not require changes to optical blending; changing how the skin is drawn should not change an organ's state or its response to a target.
 
-`Pattern` names the seven static patterns. `generate_targets()` returns a row-major tuple of normalised expansion values; it has no access to cell state or drawing surfaces.
+## State and Ownership
 
-Checks and bands use block indices. Spots use distance within repeating spatial tiles. The radial gradient uses distance from the geometric centre. `_mottle_targets()` creates a coarse random sample grid and uses bilinear interpolation to fill the intervening cells.
+### Individual Chromatophores
 
-The caller supplies a `Random` instance. Only Random Mottle consumes it. Tests can therefore reproduce random targets by supplying a seeded generator.
+`Pigment` identifies the four pigment classes: Yellow, Red, Brown and Black. The model owns these identities but not their display RGB values. The palette is defined in the rendering layer, in `chromatophore_renderer.py`.
 
-## Dynamic target generation
+A `Chromatophore` maintains its pigment, current `expansion`, `target_expansion` and a private response-delay countdown. Expansion is normalised to the range 0–1. A new instruction is processed by `set_target()`, which validates the target and starts a delay where required. `update()` consumes any waiting time, moves towards the target using the appropriate expansion or contraction response, and prevents overshoot.
 
-`DynamicController.__init__()` stores the selected display, precomputes spatial coordinates and initialises simulation and display-phase clocks. `_neighbour_arrivals()` uses breadth-first traversal of four-connected neighbours to compute Local Excitation's earliest signal arrivals.
+The key distinction is that **changing a target does not immediately change the visible organ**. Each cell retains its own state throughout transitions, including when many cells receive identical instructions.
 
-`advance(seconds, delay)` advances simulation time and display phase. Phase advances by `seconds * speed`. A history of speed-change times and starting phases allows the controller to reconstruct the phase at `elapsed - delay`. It returns `None` before the initial delay expires; otherwise it calls `targets_at()` with the reconstructed phase.
+`ResponseParameters` is an immutable dataclass containing the base expansion rate, contraction rate and response delay. Changing a setting replaces this value object rather than modifying its fields in place.
 
-`targets_at()` evaluates the selected signal and returns expansion targets. It does not modify current cell expansion. Changing Mottle uses a sequence seed and interval index to reproduce each random target, even when delayed sampling revisits an earlier interval. Only the most recently requested mottle is cached.
+### The Field
 
-Dynamic signal delay is applied in the controller. The field supplies those targets to cells with zero additional target delay, preventing double delay or a countdown that restarts every frame.
+`ChromatophoreField` owns the cell collection, its dimensions, response parameters, current target description and optional dynamic controller. Cells are held in row-major order: the index for `(row, column)` is `row * columns + column`. This provides a stable association between logical target slots and individual organs.
 
-Dynamic updates use fixed `DYNAMIC_STEP = 1/60` second substeps. `ChromatophoreField.update()` accumulates elapsed time, executes complete substeps and retains the remainder. Static responses use the supplied elapsed time directly.
+The field also owns parallel immutable data:
 
-## Application lifecycle and timing
+- `geometry`: each organ's physical centre, maximum radius ratio and pigment assignment;
+- `response_profiles`: the local expansion and contraction multipliers used by Natural timing.
 
-`app.main()` initialises display and fonts, loads the packaged icon, creates the window, and constructs the field and view. It gives the initial field random targets.
+Geometry and timing profiles are established from a layout seed rather than being regenerated whenever a pattern changes. The default `layout_seed` is `314159` (`layoutSeed` in JavaScript), and the generation algorithm uses a matching 32-bit integer sequence in both implementations. Importantly, this does not consume the randomness used by static or dynamic patterns.
 
-Each frame:
+The principal field operations have distinct responsibilities:
 
-1. `Clock.tick()` limits the frame rate and supplies elapsed milliseconds.
-2. The application converts time to seconds and caps it at 0.1 seconds.
-3. `handle_event()` processes input. View selections affect `FieldView`; simulation commands go through `apply_command()`.
-4. `field.update()` advances the model.
-5. `view.draw()` renders current state, and `pygame.display.flip()` presents it.
+| Operation                         | Behaviour                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| `set_targets()`                   | Validate a complete target sequence before changing cells; end dynamic control     |
+| `apply_pattern()`                 | Generate and apply one static pattern                                              |
+| `set_expansion()` / `randomise()` | Issue global or individual random targets; end dynamic control                     |
+| `start_dynamic()`                 | Create a dynamic controller and start a new sequence from current sizes            |
+| `hold()`                          | Stop dynamic control and set each target to its current size                       |
+| `update()`                        | Advance static responses, or dynamic target generation and cell responses together |
 
-The target frame rate is 60 FPS. The elapsed-time cap deliberately favours visible transitions over catching up after long interruptions. A `finally` block releases Pygame resources on normal exit or an exception.
+Validation before mutation is important: an invalid target sequence must not leave only part of the field updated.
 
-## Rendering
+## Target Generation
 
-`FieldView` manages controls, labels, button geometry, the selected `ViewMode` and the coordination of two dedicated renderers. Rendering is read-only with respect to `ChromatophoreField`: it neither issues targets nor advances simulation time.
+A target is a requested expansion, not a drawing instruction. Both static and dynamic generators return values for the logical slots; neither determines the final RGB colour of a pixel.
 
-### Chromatophore View
+### Static Patterns
 
-`chromatophore_renderer.draw_chromatophores()` renders the diagnostic, antialiased pigment discs. It owns the shared `PIGMENT_COLOURS` palette and the contracted-disc minimum radius. Each organ's radius is computed from its current expansion and its own geometry:
+`patterns.py` defines the seven members of `Pattern` and implements `generate_targets()`. The result is a row-major tuple of normalised values. It does not access current cell state or drawing surfaces.
 
-```text
-radius = minimum_radius + expansion × (maximum_radius − minimum_radius)
-```
+Checkerboards and bands use row/column blocks; Spots uses distance from repeating centres; Radial Gradient uses distance from the geometric centre. Random Mottle begins with a coarse random field and interpolates between samples to produce spatially related targets. The caller supplies a `Random` instance, so a seed can reproduce the same mottle for testing. The other fixed patterns do not consume that generator.
 
-The default grid occupies a centred 550 × 550 pixel square inside the 700 × 550 field panel. Diagnostic discs remain opaque, independently of the simulated transmission used for Skin View.
+### Dynamic Displays
 
-### Skin View
+`DynamicController` owns the selected `DynamicDisplay`, its clocks and any information needed to evaluate a signal at a given phase. Its `targets_at()` method computes targets without updating the cells.
 
-`skin_renderer.draw_skin()` integrates the actual discs' areas within rectangular samples, rather than shrinking a rendered picture of the discs. `coverage.circle_rectangle_area()` calculates circle/rectangle intersections analytically. Candidate organs include neighbours across sample boundaries; partial rectangles at field edges use their true area.
+Different displays derive their targets in different ways. Local Excitation, for instance, begins at a central logical cell and uses breadth-first traversal of its four-connected neighbours to establish earliest signal arrival times. Changing Mottle uses a sequence seed and interval index, allowing a particular mottle to be reconstructed even when response delay requires revisiting an earlier moment. Only the latest requested mottle is cached.
 
-The backing consists of a pale leucophore-inspired colour and a spatially distributed iridophore-inspired contribution. The reflective contribution depends on camera and light settings (see [Viewing-angle-dependent reflection](#viewing-angle-dependent-reflection)). A pixel under a pigment organ receives a bounded mixture of pigment light and transmitted backing light, with effective round-trip transmissions differing by pigment and RGB channel. Filtering and sample averaging use linear RGB, followed by conversion to sRGB.
+A dynamic display has its own notion of **display phase**, which advances according to the selected speed. The controller records speed changes and their associated phases so it can reconstruct the signal at an earlier simulation time. `advance(seconds, delay)` returns `None` before the initial history is available, then returns the targets corresponding to that delayed time.
 
-```text
-covered_light[pigment] = pigment_light × (1 − transmission) + backing_light × transmission
-layout_gain = organ_count × 0.45² / sum(maximum_radius_ratio²)
-weight[pigment] = SKIN_CONTRAST × layout_gain × intersected_disc_area[pigment] / sample_area
-sample_light = backing_light × max(0, 1 − sum(weights))
-             + sum(covered_light[pigment] × weight[pigment]) / max(1, sum(weights))
-```
+This is why static and dynamic delays are not implemented identically:
 
-Compensated pigment shares are normalised together, avoiding negative backing contributions or order-dependent clipping. `layout_gain` compensates for the smaller, non-overlapping irregular organs relative to the former regular layout. It depends on fixed maximum radii, not current expansion, so the correction cannot pulse with animation. It is a display calibration, not an anatomical density estimate.
+- For a static target, a chromatophore can simply wait before moving.
+- For a continuously changing target, repeatedly restarting a cell countdown would risk preventing movement altogether. The controller therefore supplies the signal as it existed `delay` seconds earlier, and the cells receive it without an additional waiting period.
 
-Both current skin renderers integrate rectangles spanning **four logical spacings per side**. Their resulting colour samples are enlarged smoothly. Desktop unsharp-mask strength is **0.75**; explorer strength is **0.4**. These presentation settings do not modify optical samples, geometry or state; cross-renderer optical comparisons are performed before sharpening. Pigment transmission, light reflection, sample compensation and sharpening are illustrative rendering choices rather than measured skin optics.
+Dynamic motion is integrated in fixed `DYNAMIC_STEP = 1/60` second substeps. `ChromatophoreField.update()` accumulates elapsed time, executes complete steps and carries forward the remainder. Static targets can be advanced using the elapsed time supplied to the field directly.
 
-## Tests and extension points
+### Pigment-Group Control
 
-Install development dependencies with `python -m pip install -e ".[dev]"`, then run:
+Each field has a normalised target-strength level for each pigment class, initially 1 (100%). These levels change the **amplitude of requested expansion**, not the organ's pigment identity or the spatial arrangement of the pattern.
 
-```sh
-pytest
-ruff check .
-ruff format --check src tests
-```
+For static patterns, the field retains the original, unscaled targets. When applying or editing a pigment level, it multiplies those source targets by the level belonging to each cell's pigment. Retaining the source prevents repeated edits from compounding their effects. A change to one group only retargets that group and respects its configured static delay.
 
-Tests cover state transitions, validation, timing, pigment assignment, static geometry, dynamic signals, controls and rendering. Graphical tests use SDL's dummy display driver; random tests use seeded generators. Rendering checks include state preservation and unwanted Skin View grids.
+For dynamic displays, the current levels are applied to each newly sampled signal. Changing a level does not restart phase, speed or signal-delay history, and it does not add another response delay. `hold()` records actual current sizes as new static source values; subsequent pigment-level edits act on those held values. Resetting all levels to 1 restores the multipliers, not full expansion, and does not stop a running display.
 
-A new static pattern belongs in `Pattern` and `generate_targets()`, with a shortcut entry in the view. A new dynamic display belongs in `DynamicDisplay` and the controller's target generation, again with a corresponding UI entry. Add tests for its geometry, timing and integration rather than changing the renderer to implement behaviour.
+The public levels are exposed as read-only settings in Python and immutable snapshots in JavaScript. This is independent *target-strength* control: the groups still share pattern geometry and base response rates.
 
-Model defaults belong in `model.py`; control presets and the application clock in `app.py`; pattern dimensions in `patterns.py`; display timings in `dynamics.py`; fixed organ morphology in `morphology.py`; circle integration in `coverage.py`; the shared pigment palette and diagnostic discs in `chromatophore_renderer.py`; skin optics and presentation in `skin_renderer.py`; and interface layout and renderer coordination in `view.py`.
+## How the Organs Respond
 
-## Pigment-group target control
+The model offers Uniform and Natural timing. Both use the same current sizes, targets, base rates and delay settings; what differs is the rule for approaching a target.
 
-Each field stores four normalised pigment levels, initially 1. Static commands retain unscaled source targets and multiply them by the owning pigment's level when issuing targets. Group edits only retarget that pigment, honour configured static delay, and never compound a previous multiplier. The exposed level mapping is read-only in Python and an immutable snapshot in JavaScript.
+### Uniform Timing
 
-Dynamic displays multiply sampled signal targets by current group levels before issuing them to cells. Changing levels preserves phase, speed and signal-delay history; it does not add a second delay. Hold stores actual sizes as a fresh static source and freezes every target, regardless of current levels. Editing a group after Hold scales that group's held sizes and changes the target description to Pigment mix. Reset sets all multipliers to 1; it leaves the display running.
+Uniform timing moves linearly towards the requested expansion. A base rate of 4/s allows an unconstrained change of one expansion unit in 0.25 seconds. The movement is clamped at the target, so it cannot overshoot. This mode is also the default for direct model construction, which retains the compatibility rate of 0.25/s with no delay.
 
-This milestone provides independent amplitude control. Groups still share source pattern geometry and response rates; independent pattern phases, neural motor units and group-specific kinetics remain future scope.
+### Natural Timing
 
-## Natural response timing
-
-`timing.generate_response_profiles()` groups same-pigment organs by three-spacing
-squares in physical coordinates. A deterministic 32-bit integer hash of group
-coordinates, pigment index and layout seed gives separate expansion/contraction
-factors in [0.85, 1.15]. An organ factor in [0.97, 1.03] multiplies both. This
-approximates local coordination without anatomical motor-unit claims or frame noise.
-The JavaScript implementation generates matching profiles without consuming target RNG.
-
-`Chromatophore.update()` retains linear motion by default. Natural mode uses:
+Natural timing uses exponential settling: the remaining error shrinks quickly at first, then more gently as the organ approaches its target. The moving part of an update follows:
 
 ```text
 remaining_error = previous_error × exp(−base_rate × local_scale × ln(100) × moving_seconds)
 ```
 
-`moving_seconds` excludes the existing response-delay countdown. The exact
-exponential step is independent of frame partitioning for a fixed target. When
-absolute remaining error is at most 0.0001 expansion units, it snaps to the target
-so settled patterns stop exactly. No motion occurs while delay consumes all elapsed
-time. Both curves support reversals and immediate rate changes without overshoot.
+Here `moving_seconds` excludes any time consumed by the response-delay countdown. For a fixed target, this formulation integrates the response exactly regardless of how elapsed time is divided into frames. When the absolute remaining error is no greater than 0.0001 expansion units, the cell snaps to its target. Reversals and rate changes are supported without overshoot.
 
-`ChromatophoreField.set_natural_timing()` validates the mode and changes only the
-kinetics flag. It does not reissue targets, reset phase, alter countdowns or change
-the selected rates. `_advance_cells()` applies the appropriate fixed profile in
-Natural mode; Uniform mode uses a scale of 1. Dynamic targets retain their fixed
-1/60-second sampling and historical signal delay. There is no additional group
-latency or per-frame delay that could prevent following a continuously moving target.
+The `local_scale` provides controlled variation. `timing.generate_response_profiles()` assigns same-pigment organs to square regions three logical spacings wide in physical coordinates. A deterministic hash of pigment, region and layout seed produces group-specific expansion and contraction multipliers in the range 0.85–1.15. Each organ receives a smaller additional factor of 0.97–1.03. These profiles stay fixed over time; they are not frame-by-frame noise or measured anatomical motor units.
 
-Apps start at 4/s with Natural timing enabled; model constructors retain the previous
-0.25/s and Uniform defaults. This deliberately separates app presentation defaults
-from backward-compatible model semantics. The desktop header toggle uses key 9;
-the browser uses a labelled selector and key 9, respecting native form-key handling.
+The desktop application and browser explorer explicitly start with Natural timing and base rates of 4/s, corresponding to a nominal 99% response in about 250 milliseconds, *plus* any configured delay. `ChromatophoreField.set_natural_timing()` changes the response rule without replacing targets or disturbing current expansion, pending countdowns, dynamic phase or selected rates. Uniform mode disregards the local multipliers while remaining otherwise compatible with those settings.
 
-The 250 ms nominal 99% response and profile bounds are illustrative. They are not
-species-calibrated latency measurements, and the response curve does not model
-radial-muscle activation, mechanical inertia or fatigue.
+The 250 ms reference and local variation bounds are illustrative. The model does not resolve radial muscles, inertia, neural motor units or fatigue.
 
-## Viewing-angle-dependent reflection
+## Fixed Morphology and Area Coverage
 
-`reflection.ReflectionSettings` is an immutable view configuration containing camera
-and light angles in degrees. Both are finite and restricted to [−60, 60]. Positive
-angles point right in a shared plane through the flat patch normal; zero points
-straight out from the skin. `FieldView.reflection` owns this configuration. Optical
-commands are handled as view changes, never as field target commands.
+`morphology.generate_layout()` creates organ geometry once. It keeps the association with each logical target slot while slightly displacing centres, varying maximum radii and distributing pigment identities evenly. In the default 50 × 50 population there are 625 organs of each pigment. Organ radii are constrained by the field edges and nearby organs to avoid overlap even when fully expanded.
 
-`reflection_responses()` runs once per skin render and returns one colour/strength
-response for each fixed iridophore patch. It uses:
+The geometry is fixed during animation, pattern selection, Hold, pigment-level changes and view switching. A pattern therefore describes **which organs should expand**, not where organs should move.
+
+Skin View must account for this geometry more carefully than the diagnostic disc view. `coverage.circle_rectangle_area()` evaluates the area where each circular organ intersects a rectangular skin sample, using analytical circular-arc integration and containment/intersection shortcuts. The sampling code considers organs crossing rectangle boundaries and uses the true area of partial edge samples. This avoids the inaccuracies and grids that could arise from assigning each irregular organ only to its nearest sample.
+
+Because the non-overlapping layout has a different maximum pigment area from a regular layout of reference discs, Skin View uses a fixed morphology correction:
+
+```text
+layout_gain = organ_count × 0.45² / sum(maximum_radius_ratio²)
+```
+
+This value is calculated from the **fixed maximum radii**, never from current expansion. It therefore restores a reference coverage budget without causing the displayed colour to fluctuate as part of the calibration itself. This correction is a presentation choice, not a statement about measured chromatophore density.
+
+## Rendering: Two Interpretations of One State
+
+`FieldView` owns interface elements, layout, view selection and reflection settings, and coordinates two dedicated renderers. Both read the same `ChromatophoreField`; neither changes it.
+
+### Chromatophore View: inspect the organs
+
+`chromatophore_renderer.draw_chromatophores()` renders antialiased, opaque pigment discs. It owns the shared `PIGMENT_COLOURS` palette and the minimum radius that makes contracted organs visible. Each current expansion is converted into a radius between that minimum and the organ's own maximum:
+
+```text
+radius = minimum_radius + expansion × (maximum_radius − minimum_radius)
+```
+
+The default logical field is displayed in a centred 550 × 550 pixel square within a 700 × 550 panel. This view deliberately ignores the translucency used by Skin View: its job is to make individual organs, pigments and sizes legible.
+
+### Skin View: Integrate Pigment and Reflected Light
+
+`skin_renderer.draw_skin()` interprets the same organs as contributors to a surface colour. Rather than reducing a picture of individual discs, it measures their actual covered areas within sampling rectangles and combines those areas with a reflective backing.
+
+The backing has a pale leucophore-inspired component and a spatially varying iridophore-inspired reflection. Each pigment has an illustrative effective *round-trip* RGB transmission: it describes the portion of backing light returned through the pigment, not one-way transmission. This means covered regions mix pigment colour with filtered reflection, rather than simply replacing the backing with opaque pigment.
+
+Filtering and sample averaging take place in **linear RGB**; the result is encoded to sRGB for display. For each channel and pigment class, the conceptual mixture is:
+
+```text
+covered_light[pigment] = pigment_light × (1 − transmission)
+                       + backing_light × transmission
+```
+
+The area-weighted skin sample then uses:
+
+```text
+weight[pigment] = SKIN_CONTRAST × layout_gain
+                × intersected_disc_area[pigment] / sample_area
+
+sample_light = backing_light × max(0, 1 − sum(weights))
+             + sum(covered_light[pigment] × weight[pigment])
+               / max(1, sum(weights))
+```
+
+The formula normalises compensated pigment weights together if their sum exceeds one. This prevents negative backing contributions and avoids making the result depend on which pigment class was processed first. The contrast factor, morphology correction and transmission values are illustrative optical and display parameters, not calibrated tissue measurements.
+
+Both current implementations sample rectangles spanning **four logical spacings per side**, then enlarge the resulting colours smoothly. The desktop uses unsharp-mask strength **0.75** and the explorer **0.4**. Sharpening is applied after optical sampling; cross-implementation comparisons of the optical calculations therefore use the *unsharpened* sample values. Sharpening should not be mistaken for another source of pigment colour or structural reflection.
+
+### Direction-Dependent Structural Reflection
+
+`reflection.py` supplies the angle-dependent part of the backing. Its immutable `ReflectionSettings` contains independently adjustable camera and light angles, each finite and constrained to −60° through +60°. Both angles lie in a common plane through the normal to the flat patch: 0° is straight out from the skin and positive angles point right. `FieldView` owns these settings because they change **how state is presented**, not the state itself.
+
+The reflective layer is represented by **49 overlapping regions on a 7 × 7 arrangement** spanning the skin. The regions have preferred reflection orientations that vary smoothly across the patch. For normalised position `(x, y)`, the illustrative preferred normal is:
+
+```text
+normal_degrees = 25 × sin(π × (x − 0.5))
+                    × cos(0.6 × π × (y − 0.5))
+```
+
+Each region has a Gaussian spatial radius of 0.24. This produces a distributed reflective surface, not discrete spots with abrupt boundaries.
+
+`reflection_responses()` computes a colour and strength response for each region once per Skin View render. It uses the mean of the view and light angles to describe the preferred orientation, and half their difference as an illustrative incidence angle:
 
 ```text
 half_angle = (view_angle + light_angle) / 2
-incidence = (view_angle − light_angle) / 2
-peak_nm = 500 × sqrt(1 − (1.33 / 1.5 × sin(incidence))²)
+incidence  = (view_angle − light_angle) / 2
+peak_nm    = 500 × sqrt(1 − (1.33 / 1.5 × sin(incidence))²)
 ```
 
-Trigonometric inputs are converted to radians. A broad Gaussian lobe around each
-preferred region normal (smoothly varying between −25° and +25°, with 16° spread) approximates dispersed
-reflector orientations. An 8% residual component avoids a hard cutoff while
-allowing more visible directional contrast. Strength is
-normalised to its zero-angle value, attenuated by the cosine of the light angle,
-and smoothly faded as the peak moves from 400 towards 360 nm.
+Trigonometric operations use radians. A Gaussian directional response with a 16° spread and an 8% residual contribution lets differently oriented regions brighten or dim smoothly. Strength is normalised to the zero-angle reference, attenuated by the cosine of the light angle, and faded as the approximate peak moves from 400 towards 360 nm. Relative angular strength is bounded below 2.9, and the reference backing mixing fraction is 0.14.
 
-The reflective layer uses 49 regions on a 7 × 7 grid including the skin edges.
-Their normals follow `25 × sin(π × (x − 0.5)) × cos(0.6 × π × (y − 0.5))`,
-in degrees, giving coherent lateral variation without changing surface geometry.
-Each region has a Gaussian spatial radius of 0.24 in normalised coordinates.
-Relative angular strength stays below 2.9. The reference mixing fraction is 0.14,
-reduced from the old isolated-patch value of 0.28 to keep full coverage restrained.
-These parameters are illustrative, not a fit to measured platelet orientations.
+A small illustrative sRGB ramp maps the nominal 500 nm blue-green reference towards bluer or violet colours at shorter peak wavelengths. This is a qualitative structural-colour approximation, **not** a calibrated interference spectrum or full optical model.
 
-A small illustrative sRGB ramp maps peak wavelength to colour. The 500 nm endpoint
-is the previous blue-green reference colour. This is not a measured spectrum,
-D65 colour integration, full multilayer solver or polarisation model. Broad normal
-distributions are important: camera tilt alone need not produce the same response
-for all real cephalopod reflectors.
+`iridophore_base()` combines the overlapping regions using Gaussian spatial weights normalised by their sum. That avoids excessive brightness where regions overlap, abrupt transitions between dominant regions and pale gaps near the field edges. At 0° camera / 0° light the backing has a restrained, broadly distributed reference sheen. With oblique settings, its colour and strength can change across the skin before the pigment filtering stage is applied.
 
-`iridophore_base()` averages bounded region contributions using Gaussian spatial
-weights normalised by their sum. This prevents overlapping regions adding excess
-brightness, winner-switch seams and pale gaps at the skin edges. Zero angles give
-a restrained uniform reference sheen; oblique angles produce broad, smoothly
-varying highlights rather than three isolated spots. The backing then passes
-through the existing linear RGB pigment filters and coverage calibration. Camera
-angles do not project or foreshorten the skin, and light direction does not relight
-the diagnostic discs or pale backing.
+The explorer adds a deliberate presentation adjustment: its `SkinRenderer.draw()` requests angular contrast **1.7** from `skinSamples()`, using:
 
-Desktop A/I cycle the two directions and O resets them, using the three buttons
-under the field controls. Browser selectors use the same presets and shortcuts;
-shortcuts respect native form focus. Angle changes preserve held sizes, current
-motion, signal history, pigment levels and target randomness.
+```text
+adjusted_strength = max(0, 1 + contrast × (strength − 1))
+```
 
-## Presentation sharpening
+The default `skinSamples()` contrast of 1 retains desktop-matching optical samples. The explorer's extra angular contrast makes changes easier to perceive without changing the reference appearance at 0°/0° or the shared wavelength calculations.
 
-The integrated samples are sharpened after optical calculation. Desktop uses an
-unsharp-mask strength of 0.75; explorer uses 0.4. Earlier stronger sharpening
-(2.0) could exaggerate colour differences and clip RGB channels, creating fringes
-that were display artefacts rather than new pigment or iridophore colours. Both
-viewers currently sample four logical spacings per side. Comparisons of optical
-behaviour use pre-sharpened samples so presentation tuning can differ.
+Camera changes do **not** rotate or foreshorten the skin. Light changes affect the structural reflection, not the pale backing or opaque discs in Chromatophore View. Angle adjustments — including while Hold is active — preserve organ sizes, targets, timing, phase and randomness. The model does not include polarisation, full multilayer optics or measured reflector orientations.
 
+## Application Lifecycle
 
-### Explorer angular presentation
+`app.main()` initialises Pygame, the display, fonts and packaged icon, then creates the field and view and assigns initial random targets. The event loop separates simulation commands from purely visual changes.
 
-The explorer's `SkinRenderer.draw()` requests angular contrast 1.7 from
-`skinSamples()`. This scales regional strength departures from the zero-angle
-reference: `max(0, 1 + contrast × (strength − 1))`. Colour/wavelength calculations
-remain shared; the backing mixture is bounded before overlying pigment filtering.
-The default `skinSamples()` contrast of 1 continues to match the desktop optical
-samples. This explicit explorer-only presentation adjustment preserves normal
-viewing colours and the desktop appearance while making angular changes clearer.
+Each frame follows a fixed sequence:
+
+1. `Clock.tick()` limits the target frame rate to 60 FPS and supplies elapsed milliseconds.
+2. Elapsed time is converted to seconds and capped at 0.1 seconds, avoiding an abrupt jump after a long interruption.
+3. `handle_event()` processes keyboard and mouse input. Model commands pass through `apply_command()`; view selections and optical settings belong to `FieldView`.
+4. `field.update()` advances the cells and, if applicable, the dynamic controller.
+5. `view.draw()` reads current state and `pygame.display.flip()` presents the completed frame.
+
+A `finally` block ensures Pygame resources are released on exit or exception. The deliberate time cap favours continuity of visible transitions rather than attempting to catch up all the time elapsed while the application was inactive.
+
+## Testing and Extension Points
+
+Install the development dependencies and run the desktop checks with:
+
+```sh
+python -m pip install -e ".[dev]"
+pytest
+ruff check .
+ruff format --check src tests
+```
+
+Tests exercise state transitions, validation, rates, delays, fixed geometry, pigment assignment, target generation, dynamic phase history, local timing, area coverage and rendering. Graphical checks can use SDL's dummy display driver. Deterministic seeds make morphology, random targets and timing profiles reproducible; Python/JavaScript reference comparisons help keep the model and underlying optical calculations aligned while allowing differences in presentation sharpening and angular contrast.
+
+When extending the simulator, the principal rule is to add behaviour at the layer that owns it:
+
+| Change                        | Where it belongs                                                         |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| New static pattern            | `Pattern` and `patterns.generate_targets()`, with an interface selection |
+| New dynamic signal            | `DynamicDisplay` and `DynamicController`, with an interface selection    |
+| New response rule             | `model.py` and, where appropriate, `timing.py`                           |
+| Different organ distribution  | `morphology.py`, preserving reproducibility and geometry invariants      |
+| Different area sampling       | `coverage.py` and `skin_renderer.py`                                     |
+| Different pigment optics      | `skin_renderer.py` and shared rendering tests                            |
+| Different reflection response | `reflection.py`, coordinated with skin rendering                         |
+| New controls or presentation  | `app.py` and/or `view.py`                                                |
+
+A new feature should have tests for its local behaviour and its interaction with the field. Where behaviour exists in both desktop and explorer, comparisons should cover the shared model or optical result **before** presentation-specific adjustments. The objective is not merely to make a new display look right, but to keep it explainable, reproducible and independent of unrelated parts of the simulation.
+
+## Scope of the Model
+
+The architecture distinguishes biological inspiration from the numerical choices that make a useful interactive illustration. Chromatophores are represented as fixed circular organs with changing radius, not as complete muscle structures. The timing profiles describe controlled local response variation, not a measured neural organisation. Skin View approximates layered pigment filtering and structural reflection, not spectral radiative transfer through actual cuttlefish tissue. The surface is planar, without papillae or other three-dimensional relief.
+
+These limits are intentional boundaries of the current implementation. They allow the simulator to demonstrate how **target patterns, tissue-like responses and viewing conditions** contribute separately to the appearance of a changing skin surface, while keeping the calculations inspectable and the two implementations testable.
