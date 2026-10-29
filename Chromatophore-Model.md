@@ -1,108 +1,115 @@
-The simulator represents a small patch of cephalopod-inspired skin containing thousands of **chromatophores**: pigment organs whose visible area can expand or contract. Each organ keeps the same position and pigment, but its size changes in response to instructions. The combined activity of the organs creates patterns across the patch.
+A cuttlefish can alter the appearance of its skin with astonishing speed. Much of this change comes from chromatophores: tiny pigment-containing organs that expand to reveal more colour and contract to reveal less. Across the skin, the combined activity of many such organs can produce bands, spots, mottles and rapidly changing displays.
 
-This page explains how the model works, what the two views show, and which aspects of real cephalopod skin it simplifies.
+The Chromatophore Simulator explores this principle by giving thousands of individual pigment organs a position, a colour and a changing visible size. It also considers something that is easy to overlook: the colour we see depends not only on pigment, but on the light reflected from structures beneath it.
 
-## The field and its cells
+This is a deliberately simplified, *cephalopod-inspired* model, rather than a reconstruction of a particular animal's physiology. Its purpose is to make the relationships between individual behaviour, coordinated patterns and visible appearance easier to explore.
 
-The default simulated patch contains **2,500 chromatophores**. To organise them, the simulator divides the patch conceptually into **50 rows and 50 columns**, making a grid of 2,500 locations. Each location corresponds to one chromatophore and gives the simulator a straightforward way to decide which organ should receive which instruction.
+## The Field and Its Cells
 
-For example, a horizontal-band pattern can ask the organs in certain rows to expand and those in the intervening rows to contract. A spot pattern can ask the organs near a particular grid location to expand. A spreading signal can travel from one grid location to its neighbours. **The grid is a map for assigning instructions, not a set of lines drawn on the skin.**
+The default simulated skin contains **2,500 chromatophores**, drawn from four pigment groups: yellow, red, brown and very dark brown (labelled Black in the controls). There are 625 organs of each kind.
 
-The visible organs are not placed at perfectly regular intervals. Each centre is shifted slightly away from its grid location, and each organ has its own maximum size. These differences are chosen when the field is created, within limits that keep fully expanded organs inside the patch and prevent them from overlapping. Thus, the simulator can use simple, orderly rules to generate patterns while displaying a more irregular arrangement of pigment organs.
+To give all those organs instructions, the simulator divides the field conceptually into **50 rows and 50 columns**. Think of this as a map of 2,500 locations at which a pattern can request a particular degree of expansion. A checkerboard, for example, assigns one instruction to some regions of the map and a different instruction to the neighbouring regions. A travelling wave sends changing instructions across it.
 
-Every chromatophore belongs to one of four pigment groups: **Yellow, Red, Brown or Black**. The Black group appears as very dark brown. The pigments are distributed across the patch rather than arranged in repeating stripes or squares; the default field contains **625 organs of each group**.
+**The grid organises the instructions; it does not dictate an exact geometric arrangement of the visible organs.** Each chromatophore belongs to one location on that map, but its centre is placed a little to one side of the ideal grid point. Its maximum size also varies, and the four pigment types are distributed across the field rather than repeating in a neat sequence.
 
-An organ's position, pigment and maximum size remain fixed. Selecting another pattern does not rearrange the organs: it changes the sizes they are asked to reach. The arrangement is also reproducible, so the same initial layout can be compared across patterns and between the desktop and browser versions.
+Consequently, even when every organ is asked to expand by the same amount, the visible surface has small variations in spacing, size and colour. These are intentional features of the model, not changes caused by the pattern itself.
 
-This is an illustrative arrangement, not a measured map of chromatophores in a real cuttlefish.
+Each organ remains in the same place, keeps the same pigment and retains its own maximum size throughout an experiment. Patterns form because the organs change how much pigment they expose, not because they move around the skin. The arrangement is reproducible, although it is not intended to reproduce the anatomy of an actual cuttlefish.
 
-## Current expansion and target expansion
+## Current and Target Expansion
 
-Each organ has an **expansion value** between 0 and 1:
+Each organ has two related values: **its current expansion**, which describes how large it is at this moment, and **its target expansion**, which describes how large it has been asked to become.
 
-| Expansion | Meaning                                    |
-| --------- | ------------------------------------------ |
-| 0.0       | Fully contracted                           |
-| 0.5       | Halfway through the available radius range |
-| 1.0       | Fully expanded                             |
+Both are expressed on a scale from 0 to 1:
 
-The simulator keeps two values for each organ:
+| Expansion | Meaning |
+| --- | --- |
+| 0.0 | Fully contracted |
+| 0.5 | Halfway through its available radius range |
+| 1.0 | Fully expanded |
 
-- **Current expansion** describes its size at this moment.
-- **Target expansion** describes the size it has been instructed to reach.
+When a new pattern is selected, the simulator changes the target values. The chromatophores then expand or contract towards them. The surface is not instantly replaced with a new image: the transition is part of what we can observe.
 
-When a pattern is selected, the simulator calculates a target for every location in the logical grid and passes that target to its corresponding organ. The organs then move towards their targets at the configured rates. The new pattern therefore appears through the movement of the existing organs, rather than through an instantaneous replacement of one image with another.
+As a chromatophore expands, its visible radius increases. The area it covers increases more quickly, since doubling a circle's radius quadruples its area. In Chromatophore View, even a fully contracted organ retains a tiny dot so that its position can be seen.
 
-Expansion changes an organ's visible **radius**. Its area changes more rapidly: doubling a circle's radius makes its area four times as large. In Chromatophore View, fully contracted organs are shown as tiny dots so their positions remain visible.
+I find these transitions at least as interesting as the completed patterns. They reveal that a changing surface can emerge from the continuing activity of the same underlying population.
 
-## Pigment-group levels
+## Four Pigments, Different Contributions
 
-The four pigment groups each have an adjustable **target-strength level**, from 0% to 100%. These levels modify the instructions produced by a pattern or moving display.
+The four pigment groups have independent controls, each allowing their target strength to be set between 0% and 100%.
 
-For example, suppose a pattern asks a Brown organ to expand fully. If the Brown level is 50%, its target becomes half expansion instead. A Brown level of 0% requests contraction, while 100% leaves the original target unchanged. This applies to all organs of that pigment group without changing their pigment, positions or maximum sizes.
+These settings do not change an organ's colour or move it to another part of the field. Instead, they scale the expansion requested of organs belonging to that pigment group. The selected pattern determines the distribution of instructions across the skin; the group controls determine how strongly each pigment participates.
 
-The other groups can have different levels. Reducing Brown and Black while retaining Yellow and Red, for example, changes the balance of visible colours even when the underlying pattern remains the same. The levels also work during dynamic displays, allowing the colour balance to be adjusted while a pattern moves.
+For example, a mottled pattern may look relatively dark when all four groups contribute fully. Reduce the brown and very dark brown targets, and the yellow and red contributions become more prominent. The pattern's arrangement has not been redesigned, but its colour balance can look quite different.
 
-All four groups begin at 100%. Resetting the levels restores the original pattern strengths; it does not force every organ to expand fully.
+The same experiment works with moving displays. A travelling wave can pass across the field while one pigment group responds strongly and another remains comparatively subdued.
 
-## Response timing and rates
+## Expansion, Contraction and Timing
 
-Chromatophores do not leap instantly to a new size. Each one moves from its current expansion towards its target, and expansion and contraction can be given different rates.
+A chromatophore's target and its actual size are not necessarily the same, because movement takes time. The simulator offers two ways of representing that movement.
 
-Both applications start in **Natural timing**. In this mode, an organ moves towards a new target quickly at first and then settles more gently as it approaches it. At the default rates of **4/s**, a typical organ completes about **99% of a target change in 250 milliseconds**, before settling the remaining small amount.
+**Natural timing**, the default in the applications, makes each organ approach its target smoothly: movement is faster at first and becomes gentler as it nears the requested size. At the default rates, a typical organ completes about 99% of a target change in a quarter of a second.
 
-Nearby organs of the same pigment have small, consistent differences in response rate. This means their movements are loosely coordinated without being perfectly synchronised. Those differences are part of the organ's fixed response characteristics, rather than new random delays generated during each frame.
+Nearby organs of the same pigment also share small, persistent differences in their expansion and contraction speeds. This creates a degree of local coordination without making every chromatophore move in perfect synchrony. Those differences belong to the field's fixed behaviour; they are not newly randomised each time an image is drawn.
 
-**Uniform timing** provides a comparison. It moves organs at a constant rate, without local variation. At 4/s, moving through the full expansion range takes 250 milliseconds in Uniform mode. In Natural mode, that time instead describes the approximate 99% response. Lowering the chosen rate slows either mode.
+**Uniform timing** provides a useful comparison. Here, organs move towards their targets at a constant rate, without local differences. At the default rate of 4 expansion units per second, a full movement from 0 to 1 takes a quarter of a second. The two modes therefore describe different kinds of motion, even when the control shows the same rate.
 
-Use **9** to switch timing mode. Switching modes preserves the current organ sizes, targets and pending delays, and does not restart a running display. Neither mode allows an organ to move beyond its target.
+Expansion and contraction rates can be adjusted independently in either mode. Slower settings make it easier to see cells falling behind a rapidly changing display; faster settings allow the surface to follow changing instructions more closely. Neither mode lets an organ overshoot its target.
 
-The response curves and local coordination are biologically inspired approximations, not measurements of particular cuttlefish muscles or nerve connections.
+These behaviours are illustrative approximations, not measured muscle responses from a particular species.
 
-## Response delay
+## Response Delay
 
-Response delay controls how long a new instruction takes to influence the visible field.
+Response delay adds another distinction between an instruction and the movement that follows it.
 
-For a **static pattern**, a changed target begins a waiting period. The organ keeps its current size until that delay has elapsed, then starts moving towards the new target. Repeating an unchanged target does not restart the wait.
+For a fixed pattern, the idea is straightforward: when an organ receives a new target, it can remain at its current size for a chosen period before beginning to move.
 
-For a **dynamic display**, such as a travelling wave, the instructions change continuously. Starting a fresh wait after every tiny change could prevent the organs from responding at all. Instead, the display follows an earlier point in the moving signal. With a delay of 0.5 seconds, for instance, an organ responds to the instruction the display was giving half a simulation second earlier.
+A moving display needs a different treatment. Consider a travelling wave whose target values are changing continuously. If every new value restarted the waiting period, the cells might never begin to respond. Instead, the display can be followed **as it was a little earlier**, using its signal history.
 
-This makes **display speed**, **organ response speed** and **response delay** three separate things to explore. The available delays are 0, 0.25, 0.5, 1 and 2 seconds; the default is zero. See [Dynamic Displays](Dynamic-Displays) for examples.
+This gives us three separate things to investigate: how quickly the pattern changes, how quickly the organs can move, and how long the response is delayed. Each affects the final appearance, sometimes in quite unexpected ways.
 
-## Two views of the same state
+## Two Views of the Same State
 
-The simulator offers two ways to see the **same organs at the same moment**. Switching views changes how they are drawn, not their positions, sizes, instructions or timing.
+The simulator offers two views of exactly the same population of chromatophores. They answer different questions.
 
 ### Chromatophore View
 
-**Chromatophore View** draws each organ separately as a coloured disc. It is the easiest way to inspect the pigment distribution and watch individual organs expand and contract. Tiny dots show the locations of contracted organs.
+Chromatophore View draws the individual pigment organs as separate coloured discs. We can see where each organ sits, which pigment it contains and how far it has expanded. It is particularly helpful when following a transition or comparing the response of different pigment groups.
+
+This is the view of the individual mechanism.
 
 ### Skin View
 
-**Skin View** asks what the combined organs might look like as a continuous patch of skin. It considers not only the pigment colours and the area they cover, but also light returned from structures beneath them.
+Skin View asks a broader question: *what might these thousands of changing pigment organs look like together as a patch of skin?*
 
-The skin is represented with a pale backing inspired by **leucophores**, which scatter light, and a blue-green reflective contribution inspired by **iridophores**, which produce structural colour. In real cephalopods, these structures interact with the pigment organs above them; in the simulator, their combined appearance is represented by a simplified optical calculation.
+The simulated skin has a pale underlying backing, inspired by the diffuse reflection associated with **leucophores**, and a blue-green reflective contribution inspired by **iridophores**. These structures sit beneath the pigment organs in the model.
 
-The pigment organs are not treated as completely opaque. Some light from beneath a pigment organ can pass through its pigment and return to the viewer, with different colours reduced by different amounts. Yellow and Red allow more warm-coloured light through, while Brown and Black reduce the underlying reflection much more strongly. As the organs expand or contract, the proportion of the backing seen directly or through pigment changes.
+The pigment does not simply paint an opaque colour over everything below it. Light returning from the reflective layer is filtered by the pigment covering it. Yellow and red pigments allow relatively more warm-coloured light to contribute, while the darker pigments greatly reduce the reflection beneath them. How much pigment is expanded determines how much of the backing remains exposed and how much is seen through colour-filtering pigment.
 
-The viewer combines these contributions across neighbouring organs, taking account of their actual positions and sizes. It then presents the result as a smooth surface rather than a collection of separate discs. That smoothing is a display technique, not a claim that real skin is blurred.
+The simulator combines these effects across the field to create an impression of a continuous surface. It is a visual approximation rather than a measurement of light travelling through real skin.
 
-### Viewing and lighting angles
+> **Chromatophore View shows what the individual organs are doing. Skin View explores the appearance they create together.**
 
-In Skin View, the **camera angle** represents the direction from which the patch is observed, and the **light angle** represents the direction from which it is illuminated. Both are measured relative to a line pointing straight out from the flat patch: **0° means straight on**, while positive and negative angles point to opposite sides.
+Switching between the views does not change the state of a single organ or interrupt a display. Only the way we observe the field changes.
 
-Different regions of the reflective layer respond differently to those directions. Changing the angles can make the reflection stronger or weaker in different places and can shift its illustrative blue-green colour towards blue or violet. Pigment still filters the reflected light above it.
+## When the Light Changes
 
-The patch itself does not rotate or bend, and changing these angles does not move or resize any chromatophore. Try using **Hold** to freeze the organ sizes and then adjusting the angles: the skin's appearance can change even though its pigment organs remain exactly as they were.
+Colour in cephalopod skin is not solely a matter of pigment. Some of its appearance comes from microscopic structures that reflect light selectively. Their contribution may vary with the direction from which light arrives and the direction from which we observe it.
 
-These optical effects are intended to illustrate interactions between pigment and structural reflection, not to reproduce measured cuttlefish reflectance spectra.
+In Skin View, the **light direction** and **viewing direction** can be adjusted independently. Both are expressed relative to a line perpendicular to the flat skin patch: 0° means straight on, while positive and negative angles move to opposite sides of that direction.
 
-## Time and limitations
+The reflective contribution is spread across the simulated skin, with different regions favouring slightly different directions. Changing the angles can therefore brighten some areas, weaken others or shift an illustrative blue-green reflection towards blue or violet. The chromatophore pigments continue to filter the reflected light.
 
-Movement is based on **simulation time**, rather than simply counting displayed frames. The applications limit how much time a single frame can advance, so returning after an interruption does not cause an entire transition to be skipped.
+A particularly revealing experiment is to press **Hold**, freezing the chromatophores at their current sizes, and then adjust the light and viewing directions. The organs do nothing at all, yet the apparent colour of the skin can change.
 
-The model focuses on the visible effects of pigment expansion and contraction. It does not simulate the full mechanics of the muscles around chromatophores, fatigue, tissue damage, detailed nervous-system control or changes in pigment thickness. Its local timing groups are illustrative, not a reconstruction of anatomical motor units.
+The patch itself remains flat: the simulation is not rotating an animal or reconstructing the complete optical properties of its skin. Nevertheless, it illustrates an important principle: **a surface can appear to change colour without any change in its pigment organs.**
 
-Likewise, Skin View is not a calibrated optical model of *Sepia officinalis*. It does not calculate the complete spectrum of light, polarisation, water-column filtering or three-dimensional skin relief. The patch remains flat, and raised structures such as papillae are not represented.
+## Time and Simplifications
 
-These limits are deliberate: the model is designed to make it possible to explore **what the pattern asks for, how the organs respond, and how their combined state becomes a visible surface**. Technical implementation details are documented in [Architecture](Architecture).
+The simulation measures movement in elapsed simulation time rather than simply counting the frames drawn on screen. If the application is interrupted, it limits the next advance rather than jumping abruptly through a long stretch of activity.
+
+Many aspects of living cephalopod skin lie beyond this model. It does not simulate the detailed muscle mechanics of individual chromatophores, fatigue, tissue damage, a complete optical spectrum, polarisation or the raised skin structures called **papillae**. The organ layout, coordinated timing and reflective behaviour are designed to illustrate biological ideas, not to reproduce measurements from a particular animal.
+
+Those limitations are important, but the simplification is also what makes the model useful. We can separate the instructions that organise a pattern from the responses of individual organs, and both from the way light interacts with the resulting surface.
+
+What emerges is not just an image, but a way of exploring **how behaviour, structure and observation combine to produce appearance**.
