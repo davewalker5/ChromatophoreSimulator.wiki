@@ -1,22 +1,5 @@
 Dynamic displays keep changing the cells' targets over time. The visible pattern comes from the existing cells expanding and contracting to follow those instructions. Both Chromatophore View and Skin View show the same ongoing movement.
 
-## Controls
-
-| Display or action | Key   | What it does                                                  |
-| ----------------- | ----- | ------------------------------------------------------------- |
-| Travelling wave   | W     | Moves one soft band across the field                          |
-| Radial pulse      | P     | Sends an expanding ring out from the centre                   |
-| Flash             | F     | Alternates all targets between expanded and contracted        |
-| Moving bands      | N     | Moves repeating bands across the field                        |
-| Local excitation  | L     | Spreads activation from a central cell through its neighbours |
-| Changing mottle   | T     | Continually selects fresh random mottles                      |
-| Display speed     | 4     | Cycles through 0.5×, 1×, 2× and 4×                            |
-| Hold              | Space | Stops the display and holds current cell sizes                |
-
-Selecting a display starts its sequence again at 1× speed, while preserving the cells' current sizes and pigments. Selecting a static pattern, Expand, Contract or Randomise stops the dynamic display. Switching views keeps it running.
-
-Hold is a stop-and-hold action rather than a resumable pause. Selecting a display afterwards begins a new sequence.
-
 ## Travelling wave
 
 <img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/gif/travelling-wave.gif" alt="Travelling Wave" width="600">
@@ -63,7 +46,7 @@ A new sequence begins two seconds after the final cell's expansion instruction e
 
 <img src="https://github.com/davewalker5/ChromatophoreSimulator/blob/main/images/gif/changing-mottle.gif" alt="Changing Mottle" width="600">
 
-A new Random Mottle target is selected every six seconds at 1× speed. Each target consists of broad random patches formed by blending nearby random samples, just like the [static Random Mottle](Patterns) pattern.
+A new Random Mottle target is selected every six seconds at 1× speed. Each target consists of broad random patches formed by blending nearby random samples, just like the static _Random Mottle_ pattern.
 
 Targets stay fixed between changes. The cells move towards them using the current response rates, then turn towards the next arrangement when it arrives. The display does not replace the field with a sequence of finished images.
 
