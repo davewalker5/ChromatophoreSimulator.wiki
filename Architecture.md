@@ -47,7 +47,7 @@ The desktop modules are under `src/chromatophore_simulator/`. Their responsibili
 
 `assets/cuttlefish.png` supplies the packaged application/header artwork. `pyproject.toml` declares dependencies, package data and development tools and exposes the `chromatophore-simulator` command, which calls `app.main()`.
 
-This division is deliberate: changing how a target is generated should not require changes to optical blending; changing how the skin is drawn should not change an organ's state or its response to a target.
+This organisation supports proper separation of concerns - changing how a target is generated should not require changes to optical blending; changing how the skin is drawn should not change an organ's state or its response to a target.
 
 ## State and Ownership
 
