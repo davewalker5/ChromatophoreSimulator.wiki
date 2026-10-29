@@ -1,3 +1,5 @@
+# Architecture
+
 The Chromatophore Simulator is built around a separation between **instructions**, **physical state** and **appearance**. A pattern or dynamic controller determines how far each pigment organ *should* expand. The simulation model determines how far it *has* expanded at a particular time. Finally, a renderer interprets that state, either as individual pigment organs or as a continuous-looking skin surface.
 
 This separation is fundamental to the project. It allows the same population of chromatophores to be used for different patterns, movement behaviours and optical presentations without making the drawing code responsible for the simulation itself.
@@ -45,7 +47,7 @@ The desktop modules are under `src/chromatophore_simulator/`. Their responsibili
 | Geometry and optics | `morphology.py`, `coverage.py`, `reflection.py`            | Fixed organ layout, analytical covered area and directional reflection |
 | Presentation        | `view.py`, `chromatophore_renderer.py`, `skin_renderer.py` | Interface, diagnostic discs and integrated skin appearance             |
 
-`assets/octopus.png` supplies the packaged application/header artwork. `pyproject.toml` declares dependencies, package data and development tools and exposes the `chromatophore-simulator` command, which calls `app.main()`.
+`assets/cuttlefish.png` supplies the packaged application/header artwork. `pyproject.toml` declares dependencies, package data and development tools and exposes the `chromatophore-simulator` command, which calls `app.main()`.
 
 This division is deliberate: changing how a target is generated should not require changes to optical blending; changing how the skin is drawn should not change an organ's state or its response to a target.
 
