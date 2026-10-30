@@ -1,288 +1,534 @@
-The Chromatophore Simulator is built around a separation between **instructions**, **physical state** and **appearance**. A pattern or dynamic controller determines how far each pigment organ *should* expand. The simulation model determines how far it *has* expanded at a particular time. Finally, a renderer interprets that state, either as individual pigment organs or as a continuous-looking skin surface.
+# Architecture
 
-This separation is fundamental to the project. It allows the same population of chromatophores to be used for different patterns, movement behaviours and optical presentations without making the drawing code responsible for the simulation itself.
+Octopus Controller is built around a separation between **intention**, **local control** and **coordination**.
 
-The desktop application uses Python 3.14 or later and Pygame Community Edition (`pygame-ce`, imported as `pygame`). The model and pattern generators use the Python standard library and can be exercised without opening a graphical window. The browser explorer implements the corresponding model and optical behaviour in JavaScript.
+The central controller can tell an arm what it should try to achieve, but it does not calculate the angles of every joint or prescribe a complete movement. Each arm retains its own state and uses local rules to work towards its objective. Sensing, obstacle avoidance, hazard response and grasping can all modify what happens along the way.
+
+A further layer becomes important when those local responses can no longer coexist comfortably. Hazard reports can escalate, different arms can compete for the same resource, and safety may need to override an existing task. Conflict resolution therefore operates above the local movement rules without replacing them.
+
+The architecture can be thought of as a progression:
+
+```text
+central intention
+      ↓
+individual arm
+      ↓
+local movement and sensing
+      ↓
+environmental response
+      ↓
+significant information reported upwards
+      ↓
+arbitration when priorities conflict
+      ↓
+revised arm behaviour
+```
+
+This separation is fundamental to the project.
+
+It allows the simulator to explore how much useful behaviour can arise within the arms themselves, while still providing somewhere for genuinely shared problems to be resolved.
+
+The desktop application uses Python and Pygame Community Edition. The simulation itself is kept separate from the graphical interface, and the browser-based Octopus Explorer implements the same underlying behaviours in JavaScript.
 
 ## Architectural Overview
 
-The simulator follows this flow:
+At the highest level, the simulator follows this flow:
 
 ```mermaid
 flowchart TD
-    Input[User controls] --> App[Application and command handling]
-    App --> Targets[Static pattern or dynamic controller]
-    Targets --> Field[ChromatophoreField]
-    App --> Field
-    Field --> Cells[Chromatophore state and response]
-    Cells --> Snapshot[Current expansion, pigment and geometry]
-    Snapshot --> View[FieldView]
-    App --> View
-    View --> Detail[Chromatophore renderer]
-    View --> Skin[Skin renderer]
-    Skin --> Optics[Coverage and reflective backing]
-    Detail --> Display[Pygame display]
-    Optics --> Display
+    Input[User or scenario assigns objectives] --> Central[Central Controller]
+
+    Central --> Arm[Individual Arm Controller]
+
+    Arm --> Reach[Local Reach Controller]
+    Arm --> Sense[Local Sensing]
+    Arm --> Grip[Grasping and Carrying]
+
+    Reach --> Segments[Neighbour-to-neighbour movement rules]
+    Reach --> Obstacles[Obstacle steering and safety checks]
+    Reach --> Hazards[Hazard response]
+
+    Sense --> Signals[Hazard reporting and escalation]
+    Hazards --> Signals
+
+    Signals --> Arbitration[Conflict Resolution]
+    Arm --> Arbitration
+    Arbitration --> Arm
+
+    Arm --> State[Current arm and object state]
+    State --> View[Desktop or Web Presentation]
 ```
 
-The diagram represents the movement of information during execution, not module imports. The field calls the appropriate target generator and advances the cells. `FieldView` selects a rendering approach and supplies view settings, but **rendering never issues targets, advances simulation time or consumes pattern randomness**.
+The diagram shows **responsibility and information flow**, rather than a literal sequence of module imports.
 
-Two independent coordinate systems are worth distinguishing at the outset:
+The important distinction is that the central controller does not reach down into an arm and calculate its joints. It supplies objectives and receives significant information. The detailed movement remains the responsibility of the arm and its local controllers.
 
-- The **logical field** addresses chromatophores by row and column. The default 50 × 50 field therefore has 2,500 target slots. Pattern generation and dynamic neighbour relationships operate on these slots.
-- The **physical layout** places one organ near each slot, with a slightly offset centre, a maximum radius and a pigment assignment. It is generated once and remains fixed as patterns and views change.
+All eight arms currently run within one simulation process and are updated in a stable order. Their independence comes from maintaining separate state and applying local rules, not from running on separate processors or threads.
 
-The distinction preserves simple, reproducible pattern instructions while avoiding a perfectly regular display of equally sized pigment discs.
+## Dividing Responsibility
+
+The architecture can be understood at several levels.
+
+| Level               | Main responsibility                                                              |
+| ------------------- | -------------------------------------------------------------------------------- |
+| Application         | Runs the simulation, accepts input and presents the current state                |
+| Central controller  | Assigns objectives, coordinates shared concerns and receives significant reports |
+| Individual arm      | Maintains its task, sensing, grasping and local behavioural state                |
+| Reach controller    | Turns an objective into constrained local movement                               |
+| Individual segments | Exchange neighbouring movement requests and obey joint limits                    |
+| Hazard signalling   | Decides when local hazard information matters beyond the arm                     |
+| Conflict resolution | Arbitrates incompatible priorities and shared-resource claims                    |
+| Presentation        | Displays state without determining simulation behaviour                          |
+
+Keeping those responsibilities separate makes the behaviour easier to reason about.
+
+A change to obstacle steering, for example, should not require the rendering code to understand collision geometry. Likewise, changing how conflicts are resolved should not require the low-level segment controller to know why a particular objective has priority.
+
+## The Central Controller
+
+The central controller is responsible for the things that genuinely need a shared view of the simulated animal.
+
+It knows that there are eight arms, routes assignments to them and advances them through the same simulation time. It also deals with concerns that cannot safely be left to each arm in isolation, such as exclusive ownership of captured food and arbitration when several arms or behaviours make incompatible demands.
+
+What it does **not** do is equally important.
+
+It does not calculate a complete arm pose.
+
+An instruction such as:
+
+```text
+Arm 3:
+reach this position
+```
+
+describes an objective rather than a movement program.
+
+The arm decides how to attempt it.
+
+This distinction between **assigning an intention** and **working out the movement** is the central architectural idea behind Octopus Controller.
+
+## Each Arm Is Its Own Control System
+
+Every arm maintains its own activity, geometry, local movement requests, contact observations and grasping state.
+
+An arm may therefore be:
+
+- reaching towards a destination;
+- responding to an obstacle;
+- recoiling from a hazard;
+- making contact with food;
+- establishing a grasp;
+- carrying an object;
+- yielding to another arm;
+- withdrawing from danger;
+- or remaining idle.
+
+Other arms can simultaneously be doing something entirely different.
+
+The arms inhabit a shared environment, but they do not share one global movement state.
+
+That allows the simulator to explore the idea that coordinated whole-animal behaviour does not necessarily require every component to be centrally micromanaged.
+
+## How Reaching Is Distributed Along an Arm
+
+A reach begins with an external destination, but that destination is not broadcast independently to every joint.
+
+Instead, the target is supplied to the final segment at the tip.
+
+That segment asks where its attachment point would need to move in order to improve its own position. The resulting request is passed to the neighbouring segment closer to the body, which performs the same kind of local reasoning.
+
+Information therefore travels progressively along the arm:
+
+```text
+external target
+      ↓
+tip segment
+      ↓
+requested attachment position
+      ↓
+next segment
+      ↓
+requested attachment position
+      ↓
+...
+      ↓
+base-side segment
+```
+
+The arm's final shape emerges from these repeated neighbour-to-neighbour exchanges together with segment lengths, bend limits and turning-speed limits.
+
+The central controller specifies **where the arm should ultimately reach**.
+
+The local controller works out **which constrained adjustments might move it in that direction**.
+
+## Sensing the Environment
+
+Movement becomes more interesting once the arm can respond to what it encounters.
+
+Each segment has a small local sensing region. These sensors report immediate contact with objects in the current pose rather than detecting food or hazards globally on behalf of the whole animal.
+
+That distinction matters.
+
+A segment touching something has acquired **local information**. It has not automatically created a new objective.
+
+Food contact may contribute towards establishing a grasp. Nearby obstacles may alter local movement. Hazards may provoke avoidance or recoil.
+
+Most of those responses can happen without the central controller changing the arm's original task.
+
+This creates another useful architectural separation:
+
+> Sensing something is not the same as deciding that it should become the new goal
+
+## Obstacles: Geometry Constrains Movement
+
+Obstacles are physical constraints.
+
+Local steering attempts to redirect movement around them, but a second geometric safety check decides whether the proposed movement can actually be accepted.
+
+These two mechanisms have different jobs:
+
+```text
+local steering
+→ proposes a useful detour
+
+movement safety
+→ decides whether the proposed motion is allowed
+```
+
+The safety check examines more than the final pose because a segment could cross an obstacle while moving between two apparently clear positions.
+
+The calculation is deliberately conservative. If the controller cannot be sufficiently confident that the whole movement clears the obstacle, the proposed pose is rejected and the arm remains where it was for that update.
+
+This means the architecture favours a temporarily blocked arm over one that is allowed to pass through solid geometry.
+
+## Hazards: Behaviour Rather Than Geometry
+
+Hazards represent a different problem.
+
+They do not make a part of the environment physically inaccessible. An arm **could** enter a hazardous region, but local control should prefer not to.
+
+Hazard response therefore introduces an aversive influence:
+
+```text
+target
+→ move towards this
+
+hazard
+→ move away from this
+```
+
+A mild encounter may simply redirect movement.
+
+A stronger encounter can produce an explicit recoil before avoidance continues.
+
+After leaving sensing range, the response does not necessarily disappear immediately. A brief reassessment period gives the arm time to establish that the hazard has genuinely been cleared rather than switching rapidly between reaching and avoidance at the edge of the detection boundary.
+
+Hazard movement remains local for as long as possible.
+
+That raises the next architectural question:
+
+> When does local information become important enough to involve the wider controller?
+
+## From Local Hazard Response to Escalation
+
+Hazard movement and hazard reporting are deliberately separate.
+
+An arm can respond to a hazard without necessarily informing central control.
+
+Conceptually:
+
+```text
+mild encounter
+→ handle locally
+
+significant encounter
+→ respond locally
+→ report upwards
+
+serious encounter
+→ request withdrawal
+
+critical danger
+→ may affect all arms
+```
+
+Detection and exposure are also distinct.
+
+An arm can become aware of a hazard while it is still outside the actual hazardous region and begin avoiding it before entry. Exposure is recorded only when part of the arm penetrates that region.
+
+Sustained exposure can itself become significant. A hazard that was initially manageable may warrant escalation if the arm remains exposed for long enough.
+
+Once a significant report has been raised, it is not forgotten immediately after a single clear update. The report remains active until the arm has stayed clear long enough for the encounter to be considered resolved.
+
+This keeps transient changes in sensing from repeatedly creating and cancelling central priorities.
+
+## Conflict Resolution
+
+Escalation introduces information that may compete with existing intentions.
+
+An arm may be trying to reach food while hazard avoidance tells it to move away. One arm may be holding an object while another reports critical danger. Several arms may attempt to claim the same resource.
+
+At that point the problem is no longer simply:
+
+> How should this arm carry out its objective?
+
+It becomes:
+
+> Which objective or response should take priority?
+
+Conflict resolution is therefore a separate architectural layer.
+
+It receives concise **intentions and reports**, not joint geometry.
+
+The resolver does not calculate how an arm should bend or how it should retreat. It decides which broad action currently wins, then returns that decision to the arm's existing control mechanisms.
+
+The current implementation uses deliberately simple fixed priorities.
+
+Broadly:
+
+```text
+critical withdrawal
+      ↓
+local safety / hazard avoidance
+      ↓
+valid existing ownership or grip
+      ↓
+assigned task
+      ↓
+incidental opportunity
+```
+
+The purpose is transparency rather than sophisticated planning.
+
+The simulator should make it possible to understand why one behaviour won.
+
+## Shared Resources and Competing Arms
+
+Food introduces another kind of conflict because several arms share one environment.
+
+Once an arm owns a captured object, another arm cannot capture it simultaneously.
+
+When several arms compete for an unowned resource, deterministic rules choose a winner. Existing ownership takes precedence, followed by an eligible previous winner and finally stable arm ordering.
+
+A losing arm **yields**, but yielding does not necessarily erase its underlying task.
+
+If the resource later becomes available again, the arm may once more become eligible.
+
+Safety also remains active while an arm is yielding. Arbitration over food does not prevent the arm from responding to hazards.
+
+This is important because resource arbitration and environmental safety operate at different levels of priority.
+
+## Explicit Tasks and Incidental Opportunities
+
+The controller also distinguishes between an arm explicitly assigned to a particular food object and an arm merely reaching towards a coordinate.
+
+An explicit food assignment remains tied to that object. Encountering another item on the way does not silently replace the task.
+
+A coordinate-only reach can remain more opportunistic and may grasp suitable food encountered there.
+
+This distinction supports a broader principle of the architecture:
+
+> Local discovery can influence behaviour without automatically replacing an explicit intention
+
+## Grasping and Carrying
+
+Grasping begins locally.
+
+Two neighbouring segments must remain in contact with the same available food object for the required interval. During that time the arm holds its pose.
+
+If the contact persists, a grip is established.
+
+The resulting attachment is deliberately simple: the food is treated as rigidly connected to the arm rather than modelling sucker forces, friction or deformable wrapping.
+
+Once food is attached, a carrying objective refers to the **centre of the food object** rather than merely the arm tip.
+
+The reach machinery still performs the movement, but the effective question changes from:
+
+```text
+move the tip here
+```
+
+to:
+
+```text
+move the held object here
+```
+
+The carried object also has to clear obstacles. A movement that is safe for the arm itself may still be rejected if the payload would collide.
+
+## Withdrawal
+
+A withdrawal decision does not replace the entire movement system with a special animation.
+
+Instead, it supplies a temporary destination near the arm's attachment to the body and lets the normal constrained movement machinery attempt to reach it.
+
+If an arm is holding food and withdrawal takes priority, the grip may first be released.
+
+Critical danger can broadcast withdrawal to all eight arms.
+
+Even then, the instruction remains an **intention rather than a guarantee**.
+
+An obstacle may prevent one or more arms from retreating successfully. In that case the controller can attempt smaller safe subsets of the proposed joint movements, allowing parts of the arm to escape while others remain constrained.
+
+“Whole-animal withdrawal” therefore means that all arms receive the withdrawal priority. The simulated body itself remains fixed.
+
+## One Simulation Step
+
+The complete update cycle can be understood conceptually as:
+
+```text
+advance shared simulation time
+        ↓
+refresh local sensing
+        ↓
+process hazard reports
+        ↓
+collect arm intentions
+        ↓
+resolve conflicts
+        ↓
+apply resulting objectives
+        ↓
+update each arm's local behaviour
+        ↓
+process grasping and carrying
+        ↓
+refresh observations from final scene
+```
+
+The stable update order makes experiments reproducible.
+
+It also means that changes made by one arm can become visible to another later in the same simulation step. If an earlier arm moves a food object, for example, a later arm encounters that object's updated position.
+
+The final sensing refresh ensures that the observations shown to the user correspond to the resulting scene rather than an intermediate state.
+
+## Simulation Time and Presentation Time
+
+The model advances using fixed simulation steps.
+
+This is important because many behaviours depend on simulated duration:
+
+- neighbour requests moving along an arm;
+- grasp dwell time;
+- recoil duration;
+- sustained hazard exposure;
+- clearance intervals.
+
+Playback can be made visually faster without making each individual solver step larger.
+
+This preserves the order and behaviour of the underlying rules while changing how quickly the experiment is watched.
+
+Pausing stops normal simulation advancement. Scene changes can still refresh sensing so that the displayed contacts remain meaningful, but timers and movement do not advance simply because the user edits the scene while paused.
+
+## State and Presentation
+
+The graphical layers read the simulation state; they do not decide it.
+
+The desktop application and browser explorer can display:
+
+- arm objectives;
+- contact observations;
+- grasp ownership;
+- hazard reports;
+- conflict outcomes;
+- movement restrictions;
+- significant events.
+
+But drawing those states does not alter the arm's geometry, select a winner or assign a task.
+
+This separation is deliberate.
+
+It allows the same underlying model behaviour to be presented differently on desktop and web without creating different simulations.
+
+The two interfaces need not look identical to remain behaviourally equivalent.
 
 ## Source Organisation
 
-The desktop modules are under `src/chromatophore_simulator/`. Their responsibilities fall into four groups.
+The implementation reflects the conceptual divisions above.
 
-| Area                | Modules                                                    | Responsibility                                                         |
-| ------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Application         | `__main__.py`, `app.py`                                    | Entry point, startup, controls, frame loop and cleanup                 |
-| Simulation          | `model.py`, `patterns.py`, `dynamics.py`, `timing.py`      | Cell state, target generation, dynamic clocks and response profiles    |
-| Geometry and optics | `morphology.py`, `coverage.py`, `reflection.py`            | Fixed organ layout, analytical covered area and directional reflection |
-| Presentation        | `view.py`, `chromatophore_renderer.py`, `skin_renderer.py` | Interface, diagnostic discs and integrated skin appearance             |
+| Area                 | Principal responsibility                                       |
+| -------------------- | -------------------------------------------------------------- |
+| Application          | Input, fixed-step execution and presentation lifecycle         |
+| Central coordination | Eight-arm organisation, assignments, ownership and shared time |
+| Arm control          | Per-arm activity, contact, grasping, carrying and withdrawal   |
+| Local movement       | Connected arm geometry and neighbour-to-neighbour requests     |
+| Sensing              | Environment objects and local contact observations             |
+| Obstacles            | Steering and conservative movement-safety checks               |
+| Hazards              | Local aversion, recoil, exposure and reassessment              |
+| Escalation           | Reporting local hazard information beyond the arm              |
+| Conflict resolution  | Priority arbitration and competing-resource decisions          |
+| Presentation         | Desktop and browser rendering and event history                |
+| Scenarios            | Reproducible starting conditions and policy settings           |
 
-`assets/cuttlefish.png` supplies the packaged application/header artwork. `pyproject.toml` declares dependencies, package data and development tools and exposes the `chromatophore-simulator` command, which calls `app.main()`.
+The exact modules are less important than the ownership rule behind them:
 
-This organisation supports proper separation of concerns - changing how a target is generated should not require changes to optical blending; changing how the skin is drawn should not change an organ's state or its response to a target.
+> Behaviour belongs to the layer that has the information and responsibility required to make that decision
 
-## State and Ownership
+A segment controller should not know about the whole scene.
 
-### Individual Chromatophores
+The conflict resolver should not calculate joint angles.
 
-`Pigment` identifies the four pigment classes: Yellow, Red, Brown and Black. The model owns these identities but not their display RGB values. The palette is defined in the rendering layer, in `chromatophore_renderer.py`.
+The renderer should not change simulation state.
 
-A `Chromatophore` maintains its pigment, current `expansion`, `target_expansion` and a private response-delay countdown. Expansion is normalised to the range 0–1. A new instruction is processed by `set_target()`, which validates the target and starts a delay where required. `update()` consumes any waiting time, moves towards the target using the appropriate expansion or contraction response, and prevents overshoot.
+Keeping those boundaries clear makes the model easier to extend and, just as importantly, easier to explain.
 
-The key distinction is that **changing a target does not immediately change the visible organ**. Each cell retains its own state throughout transitions, including when many cells receive identical instructions.
+## Desktop and Browser Implementations
 
-`ResponseParameters` is an immutable dataclass containing the base expansion rate, contraction rate and response delay. Changing a setting replaces this value object rather than modifying its fields in place.
+The Python application and JavaScript explorer implement corresponding simulation layers.
 
-### The Field
+Both contain equivalents of:
 
-`ChromatophoreField` owns the cell collection, its dimensions, response parameters, current target description and optional dynamic controller. Cells are held in row-major order: the index for `(row, column)` is `row * columns + column`. This provides a stable association between logical target slots and individual organs.
+- local arm movement;
+- sensing;
+- obstacle handling;
+- hazard response;
+- escalation;
+- arbitration;
+- grasping and carrying.
 
-The field also owns parallel immutable data:
+The interfaces differ in presentation, but shared behaviours are tested against one another.
 
-- `geometry`: each organ's physical centre, maximum radius ratio and pigment assignment;
-- `response_profiles`: the local expansion and contraction multipliers used by Natural timing.
+The goal is not pixel-for-pixel visual identity.
 
-Geometry and timing profiles are established from a layout seed rather than being regenerated whenever a pattern changes. The default `layout_seed` is `314159` (`layoutSeed` in JavaScript), and the generation algorithm uses a matching 32-bit integer sequence in both implementations. Importantly, this does not consume the randomness used by static or dynamic patterns.
+It is that the same experimental conditions should lead to equivalent underlying model behaviour.
 
-The principal field operations have distinct responsibilities:
+## Extending the Model
 
-| Operation                         | Behaviour                                                                          |
-| --------------------------------- | ---------------------------------------------------------------------------------- |
-| `set_targets()`                   | Validate a complete target sequence before changing cells; end dynamic control     |
-| `apply_pattern()`                 | Generate and apply one static pattern                                              |
-| `set_expansion()` / `randomise()` | Issue global or individual random targets; end dynamic control                     |
-| `start_dynamic()`                 | Create a dynamic controller and start a new sequence from current sizes            |
-| `hold()`                          | Stop dynamic control and set each target to its current size                       |
-| `update()`                        | Advance static responses, or dynamic target generation and cell responses together |
+New behaviour should generally be added at the level that conceptually owns it.
 
-Validation before mutation is important: an invalid target sequence must not leave only part of the field updated.
+For example:
 
-## Target Generation
+| Change                        | Appropriate layer                  |
+| ----------------------------- | ---------------------------------- |
+| Different joint movement rule | Local segment / reach control      |
+| New obstacle response         | Obstacle handling                  |
+| New hazard behaviour          | Hazard response                    |
+| Different escalation policy   | Hazard signalling                  |
+| New arbitration rule          | Conflict resolution                |
+| Cooperative grasping          | Arm and shared coordination layers |
+| New visual diagnostic         | Presentation                       |
+| New experiment                | Scenario definition                |
 
-A target is a requested expansion, not a drawing instruction. Both static and dynamic generators return values for the logical slots; neither determines the final RGB colour of a pixel.
+This keeps new features from leaking unrelated responsibilities across the system.
 
-### Static Patterns
-
-`patterns.py` defines the seven members of `Pattern` and implements `generate_targets()`. The result is a row-major tuple of normalised values. It does not access current cell state or drawing surfaces.
-
-Checkerboards and bands use row/column blocks; Spots uses distance from repeating centres; Radial Gradient uses distance from the geometric centre. Random Mottle begins with a coarse random field and interpolates between samples to produce spatially related targets. The caller supplies a `Random` instance, so a seed can reproduce the same mottle for testing. The other fixed patterns do not consume that generator.
-
-### Dynamic Displays
-
-`DynamicController` owns the selected `DynamicDisplay`, its clocks and any information needed to evaluate a signal at a given phase. Its `targets_at()` method computes targets without updating the cells.
-
-Different displays derive their targets in different ways. Local Excitation, for instance, begins at a central logical cell and uses breadth-first traversal of its four-connected neighbours to establish earliest signal arrival times. Changing Mottle uses a sequence seed and interval index, allowing a particular mottle to be reconstructed even when response delay requires revisiting an earlier moment. Only the latest requested mottle is cached.
-
-A dynamic display has its own notion of **display phase**, which advances according to the selected speed. The controller records speed changes and their associated phases so it can reconstruct the signal at an earlier simulation time. `advance(seconds, delay)` returns `None` before the initial history is available, then returns the targets corresponding to that delayed time.
-
-This is why static and dynamic delays are not implemented identically:
-
-- For a static target, a chromatophore can simply wait before moving.
-- For a continuously changing target, repeatedly restarting a cell countdown would risk preventing movement altogether. The controller therefore supplies the signal as it existed `delay` seconds earlier, and the cells receive it without an additional waiting period.
-
-Dynamic motion is integrated in fixed `DYNAMIC_STEP = 1/60` second substeps. `ChromatophoreField.update()` accumulates elapsed time, executes complete steps and carries forward the remainder. Static targets can be advanced using the elapsed time supplied to the field directly.
-
-### Pigment-Group Control
-
-Each field has a normalised target-strength level for each pigment class, initially 1 (100%). These levels change the **amplitude of requested expansion**, not the organ's pigment identity or the spatial arrangement of the pattern.
-
-For static patterns, the field retains the original, unscaled targets. When applying or editing a pigment level, it multiplies those source targets by the level belonging to each cell's pigment. Retaining the source prevents repeated edits from compounding their effects. A change to one group only retargets that group and respects its configured static delay.
-
-For dynamic displays, the current levels are applied to each newly sampled signal. Changing a level does not restart phase, speed or signal-delay history, and it does not add another response delay. `hold()` records actual current sizes as new static source values; subsequent pigment-level edits act on those held values. Resetting all levels to 1 restores the multipliers, not full expansion, and does not stop a running display.
-
-The public levels are exposed as read-only settings in Python and immutable snapshots in JavaScript. This is independent *target-strength* control: the groups still share pattern geometry and base response rates.
-
-## How the Organs Respond
-
-The model offers Uniform and Natural timing. Both use the same current sizes, targets, base rates and delay settings; what differs is the rule for approaching a target.
-
-### Uniform Timing
-
-Uniform timing moves linearly towards the requested expansion. A base rate of 4/s allows an unconstrained change of one expansion unit in 0.25 seconds. The movement is clamped at the target, so it cannot overshoot. This mode is also the default for direct model construction, which retains the compatibility rate of 0.25/s with no delay.
-
-### Natural Timing
-
-Natural timing uses exponential settling: the remaining error shrinks quickly at first, then more gently as the organ approaches its target. The moving part of an update follows:
-
-```text
-remaining_error = previous_error × exp(−base_rate × local_scale × ln(100) × moving_seconds)
-```
-
-Here `moving_seconds` excludes any time consumed by the response-delay countdown. For a fixed target, this formulation integrates the response exactly regardless of how elapsed time is divided into frames. When the absolute remaining error is no greater than 0.0001 expansion units, the cell snaps to its target. Reversals and rate changes are supported without overshoot.
-
-The `local_scale` provides controlled variation. `timing.generate_response_profiles()` assigns same-pigment organs to square regions three logical spacings wide in physical coordinates. A deterministic hash of pigment, region and layout seed produces group-specific expansion and contraction multipliers in the range 0.85–1.15. Each organ receives a smaller additional factor of 0.97–1.03. These profiles stay fixed over time; they are not frame-by-frame noise or measured anatomical motor units.
-
-The desktop application and browser explorer explicitly start with Natural timing and base rates of 4/s, corresponding to a nominal 99% response in about 250 milliseconds, *plus* any configured delay. `ChromatophoreField.set_natural_timing()` changes the response rule without replacing targets or disturbing current expansion, pending countdowns, dynamic phase or selected rates. Uniform mode disregards the local multipliers while remaining otherwise compatible with those settings.
-
-The 250 ms reference and local variation bounds are illustrative. The model does not resolve radial muscles, inertia, neural motor units or fatigue.
-
-## Fixed Morphology and Area Coverage
-
-`morphology.generate_layout()` creates organ geometry once. It keeps the association with each logical target slot while slightly displacing centres, varying maximum radii and distributing pigment identities evenly. In the default 50 × 50 population there are 625 organs of each pigment. Organ radii are constrained by the field edges and nearby organs to avoid overlap even when fully expanded.
-
-The geometry is fixed during animation, pattern selection, Hold, pigment-level changes and view switching. A pattern therefore describes **which organs should expand**, not where organs should move.
-
-Skin View must account for this geometry more carefully than the diagnostic disc view. `coverage.circle_rectangle_area()` evaluates the area where each circular organ intersects a rectangular skin sample, using analytical circular-arc integration and containment/intersection shortcuts. The sampling code considers organs crossing rectangle boundaries and uses the true area of partial edge samples. This avoids the inaccuracies and grids that could arise from assigning each irregular organ only to its nearest sample.
-
-Because the non-overlapping layout has a different maximum pigment area from a regular layout of reference discs, Skin View uses a fixed morphology correction:
-
-```text
-layout_gain = organ_count × 0.45² / sum(maximum_radius_ratio²)
-```
-
-This value is calculated from the **fixed maximum radii**, never from current expansion. It therefore restores a reference coverage budget without causing the displayed colour to fluctuate as part of the calibration itself. This correction is a presentation choice, not a statement about measured chromatophore density.
-
-## Rendering: Two Interpretations of One State
-
-`FieldView` owns interface elements, layout, view selection and reflection settings, and coordinates two dedicated renderers. Both read the same `ChromatophoreField`; neither changes it.
-
-### Chromatophore View: inspect the organs
-
-`chromatophore_renderer.draw_chromatophores()` renders antialiased, opaque pigment discs. It owns the shared `PIGMENT_COLOURS` palette and the minimum radius that makes contracted organs visible. Each current expansion is converted into a radius between that minimum and the organ's own maximum:
-
-```text
-radius = minimum_radius + expansion × (maximum_radius − minimum_radius)
-```
-
-The default logical field is displayed in a centred 550 × 550 pixel square within a 700 × 550 panel. This view deliberately ignores the translucency used by Skin View: its job is to make individual organs, pigments and sizes legible.
-
-### Skin View: Integrate Pigment and Reflected Light
-
-`skin_renderer.draw_skin()` interprets the same organs as contributors to a surface colour. Rather than reducing a picture of individual discs, it measures their actual covered areas within sampling rectangles and combines those areas with a reflective backing.
-
-The backing has a pale leucophore-inspired component and a spatially varying iridophore-inspired reflection. Each pigment has an illustrative effective *round-trip* RGB transmission: it describes the portion of backing light returned through the pigment, not one-way transmission. This means covered regions mix pigment colour with filtered reflection, rather than simply replacing the backing with opaque pigment.
-
-Filtering and sample averaging take place in **linear RGB**; the result is encoded to sRGB for display. For each channel and pigment class, the conceptual mixture is:
-
-```text
-covered_light[pigment] = pigment_light × (1 − transmission)
-                       + backing_light × transmission
-```
-
-The area-weighted skin sample then uses:
-
-```text
-weight[pigment] = SKIN_CONTRAST × layout_gain
-                × intersected_disc_area[pigment] / sample_area
-
-sample_light = backing_light × max(0, 1 − sum(weights))
-             + sum(covered_light[pigment] × weight[pigment])
-               / max(1, sum(weights))
-```
-
-The formula normalises compensated pigment weights together if their sum exceeds one. This prevents negative backing contributions and avoids making the result depend on which pigment class was processed first. The contrast factor, morphology correction and transmission values are illustrative optical and display parameters, not calibrated tissue measurements.
-
-Both current implementations sample rectangles spanning **four logical spacings per side**, then enlarge the resulting colours smoothly. The desktop uses unsharp-mask strength **0.75** and the explorer **0.4**. Sharpening is applied after optical sampling; cross-implementation comparisons of the optical calculations therefore use the *unsharpened* sample values. Sharpening should not be mistaken for another source of pigment colour or structural reflection.
-
-### Direction-Dependent Structural Reflection
-
-`reflection.py` supplies the angle-dependent part of the backing. Its immutable `ReflectionSettings` contains independently adjustable camera and light angles, each finite and constrained to −60° through +60°. Both angles lie in a common plane through the normal to the flat patch: 0° is straight out from the skin and positive angles point right. `FieldView` owns these settings because they change **how state is presented**, not the state itself.
-
-The reflective layer is represented by **49 overlapping regions on a 7 × 7 arrangement** spanning the skin. The regions have preferred reflection orientations that vary smoothly across the patch. For normalised position `(x, y)`, the illustrative preferred normal is:
-
-```text
-normal_degrees = 25 × sin(π × (x − 0.5))
-                    × cos(0.6 × π × (y − 0.5))
-```
-
-Each region has a Gaussian spatial radius of 0.24. This produces a distributed reflective surface, not discrete spots with abrupt boundaries.
-
-`reflection_responses()` computes a colour and strength response for each region once per Skin View render. It uses the mean of the view and light angles to describe the preferred orientation, and half their difference as an illustrative incidence angle:
-
-```text
-half_angle = (view_angle + light_angle) / 2
-incidence  = (view_angle − light_angle) / 2
-peak_nm    = 500 × sqrt(1 − (1.33 / 1.5 × sin(incidence))²)
-```
-
-Trigonometric operations use radians. A Gaussian directional response with a 16° spread and an 8% residual contribution lets differently oriented regions brighten or dim smoothly. Strength is normalised to the zero-angle reference, attenuated by the cosine of the light angle, and faded as the approximate peak moves from 400 towards 360 nm. Relative angular strength is bounded below 2.9, and the reference backing mixing fraction is 0.14.
-
-A small illustrative sRGB ramp maps the nominal 500 nm blue-green reference towards bluer or violet colours at shorter peak wavelengths. This is a qualitative structural-colour approximation, **not** a calibrated interference spectrum or full optical model.
-
-`iridophore_base()` combines the overlapping regions using Gaussian spatial weights normalised by their sum. That avoids excessive brightness where regions overlap, abrupt transitions between dominant regions and pale gaps near the field edges. At 0° camera / 0° light the backing has a restrained, broadly distributed reference sheen. With oblique settings, its colour and strength can change across the skin before the pigment filtering stage is applied.
-
-The explorer adds a deliberate presentation adjustment: its `SkinRenderer.draw()` requests angular contrast **1.7** from `skinSamples()`, using:
-
-```text
-adjusted_strength = max(0, 1 + contrast × (strength − 1))
-```
-
-The default `skinSamples()` contrast of 1 retains desktop-matching optical samples. The explorer's extra angular contrast makes changes easier to perceive without changing the reference appearance at 0°/0° or the shared wavelength calculations.
-
-Camera changes do **not** rotate or foreshorten the skin. Light changes affect the structural reflection, not the pale backing or opaque discs in Chromatophore View. Angle adjustments — including while Hold is active — preserve organ sizes, targets, timing, phase and randomness. The model does not include polarisation, full multilayer optics or measured reflector orientations.
-
-## Application Lifecycle
-
-`app.main()` initialises Pygame, the display, fonts and packaged icon, then creates the field and view and assigns initial random targets. The event loop separates simulation commands from purely visual changes.
-
-Each frame follows a fixed sequence:
-
-1. `Clock.tick()` limits the target frame rate to 60 FPS and supplies elapsed milliseconds.
-2. Elapsed time is converted to seconds and capped at 0.1 seconds, avoiding an abrupt jump after a long interruption.
-3. `handle_event()` processes keyboard and mouse input. Model commands pass through `apply_command()`; view selections and optical settings belong to `FieldView`.
-4. `field.update()` advances the cells and, if applicable, the dynamic controller.
-5. `view.draw()` reads current state and `pygame.display.flip()` presents the completed frame.
-
-A `finally` block ensures Pygame resources are released on exit or exception. The deliberate time cap favours continuity of visible transitions rather than attempting to catch up all the time elapsed while the application was inactive.
-
-## Testing and Extension Points
-
-Install the development dependencies and run the desktop checks with:
-
-```sh
-python -m pip install -e ".[dev]"
-pytest
-ruff check .
-ruff format --check src tests
-```
-
-Tests exercise state transitions, validation, rates, delays, fixed geometry, pigment assignment, target generation, dynamic phase history, local timing, area coverage and rendering. Graphical checks can use SDL's dummy display driver. Deterministic seeds make morphology, random targets and timing profiles reproducible; Python/JavaScript reference comparisons help keep the model and underlying optical calculations aligned while allowing differences in presentation sharpening and angular contrast.
-
-When extending the simulator, the principal rule is to add behaviour at the layer that owns it:
-
-| Change                        | Where it belongs                                                         |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| New static pattern            | `Pattern` and `patterns.generate_targets()`, with an interface selection |
-| New dynamic signal            | `DynamicDisplay` and `DynamicController`, with an interface selection    |
-| New response rule             | `model.py` and, where appropriate, `timing.py`                           |
-| Different organ distribution  | `morphology.py`, preserving reproducibility and geometry invariants      |
-| Different area sampling       | `coverage.py` and `skin_renderer.py`                                     |
-| Different pigment optics      | `skin_renderer.py` and shared rendering tests                            |
-| Different reflection response | `reflection.py`, coordinated with skin rendering                         |
-| New controls or presentation  | `app.py` and/or `view.py`                                                |
-
-A new feature should have tests for its local behaviour and its interaction with the field. Where behaviour exists in both desktop and explorer, comparisons should cover the shared model or optical result **before** presentation-specific adjustments. The objective is not merely to make a new display look right, but to keep it explainable, reproducible and independent of unrelated parts of the simulation.
+A more sophisticated conflict policy, for instance, should not require rewriting the joint solver. Likewise, a new diagnostic display should be able to inspect state without changing the outcome it is displaying.
 
 ## Scope of the Model
 
-The architecture distinguishes biological inspiration from the numerical choices that make a useful interactive illustration. Chromatophores are represented as fixed circular organs with changing radius, not as complete muscle structures. The timing profiles describe controlled local response variation, not a measured neural organisation. Skin View approximates layered pigment filtering and structural reflection, not spectral radiative transfer through actual cuttlefish tissue. The surface is planar, without papillae or other three-dimensional relief.
+The architecture is designed to explore distributed control, not to reconstruct an octopus nervous system.
 
-These limits are intentional boundaries of the current implementation. They allow the simulator to demonstrate how **target patterns, tissue-like responses and viewing conditions** contribute separately to the appearance of a changing skin surface, while keeping the calculations inspectable and the two implementations testable.
+The model therefore makes deliberate simplifications.
+
+The body remains fixed. Arms consist of fixed-length connected segments rather than deformable muscular hydrostats. Obstacles are simplified geometry. Grasping uses a rigid attachment rather than sucker mechanics. Hazard severity is a computational signal rather than a model of pain or subjective experience.
+
+The conflict resolver uses explicit priorities rather than learned biological decision-making, and the arms do not currently cooperate in the rich ways available to a living octopus.
+
+Those limitations are part of the design rather than shortcomings being hidden by the interface.
+
+They keep the architecture inspectable enough to ask the project's central questions:
+
+> How much useful behaviour can emerge from local control?
+
+and, when local control is no longer sufficient:
+
+> What information needs to travel back upwards, and where should competing intentions finally be resolved?
