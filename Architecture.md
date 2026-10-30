@@ -1,5 +1,3 @@
-# Architecture
-
 Octopus Controller is built around a separation between **intention**, **local control** and **coordination**.
 
 The central controller can tell an arm what it should try to achieve, but it does not calculate the angles of every joint or prescribe a complete movement. Each arm retains its own state and uses local rules to work towards its objective. Sensing, obstacle avoidance, hazard response and grasping can all modify what happens along the way.
@@ -532,3 +530,28 @@ They keep the architecture inspectable enough to ask the project's central quest
 and, when local control is no longer sufficient:
 
 > What information needs to travel back upwards, and where should competing intentions finally be resolved?
+
+## Where the Architecture Lives in the Code
+
+The discussion above describes the simulator in terms of responsibilities rather than source files. For readers who want to follow those responsibilities into the implementation, the main architectural areas map onto the codebase as follows:
+
+| Architectural area                     | Main implementation                   | Role in the system                                                                                                             |
+| -------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Application and user interaction       | `app.py`                              | Runs the desktop application, handles input, advances fixed simulation steps and coordinates presentation                      |
+| Central controller                     | `organism.py` — `CentralController`   | Coordinates the eight arms, routes assignments, maintains shared simulation time and manages shared concerns such as ownership |
+| Individual arm control                 | `organism.py` — `ControlledArm`       | Maintains one arm's task, sensing, grasping, carrying, yielding and withdrawal behaviour                                       |
+| Arm geometry and reach control         | `model.py` — `Arm`, `ReachController` | Represents the connected arm and coordinates the local movement process used to pursue an objective                            |
+| Neighbour-to-neighbour segment control | `segment_control.py`                  | Constructs local movement requests, applies bend constraints and calculates gradual joint turns                                |
+| Shared geometry                        | `geometry.py`                         | Provides the geometric calculations used by movement, sensing, avoidance and grasping                                          |
+| Environment and local sensing          | `sensing.py`                          | Represents food, obstacles and hazards and determines which arm segments are in contact with them                              |
+| Obstacle steering and movement safety  | `avoidance.py`                        | Redirects local requests around obstacles and checks whether proposed arm movements remain clear of solid geometry             |
+| Grasping and carrying                  | `grasping.py`                         | Identifies valid grasps, represents attached food and checks whether carried objects can move safely                           |
+| Local hazard response                  | `hazards.py`                          | Maintains hazard detection, recoil, avoidance, exposure and reassessment behaviour within an arm                               |
+| Hazard escalation                      | `escalation.py`                       | Determines when local hazard information should be reported beyond the arm and when withdrawal should be requested             |
+| Conflict resolution                    | `conflicts.py`                        | Arbitrates competing intentions, safety priorities and claims to shared resources                                              |
+| Scenarios                              | `scenario.py`                         | Defines reproducible starting conditions, environmental objects and relevant policy settings                                   |
+| Significant-event history              | `activity.py`                         | Records presentation-level events such as captures, releases, escalation and arbitration outcomes                              |
+| Desktop presentation                   | `view.py`                             | Draws the scene, arm state and diagnostic information without changing simulation behaviour                                    |
+| Browser implementation                 | `explorer/js/`                        | Mirrors the principal simulation layers in JavaScript for the interactive Octopus Explorer                                     |
+
+The boundaries are not intended to imply that each behaviour belongs to only one file. Several features cross layers — grasping, for example, depends on sensing, arm state and geometry — but each area has a clear **owner** for the decisions that define its behaviour.
